@@ -122,7 +122,7 @@ jobs:
           if [ "$RUNNER_OS" = "macOS" ]; then
             cp -R "build/AlphaDNOX_artefacts/Release/AU/Alpha D-NOX.component" "dist/Alpha D-NOX/"
             cp scripts/install-macos.command "dist/Alpha D-NOX/"
-            chmod +x ""dist/Alpha D-NOX/"install-macos.command"
+            chmod +x "dist/Alpha D-NOX/install-macos.command"
             (cd dist && ditto -c -k --sequesterRsrc --keepParent "Alpha D-NOX" "${{ matrix.artifact }}.zip")
           else
             cp scripts/install-windows.bat "dist/Alpha D-NOX/"
