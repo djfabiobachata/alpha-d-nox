@@ -1,0 +1,31 @@
+ALPHA D-NOX - Neural Voice Denoiser (VST3)
+==========================================
+
+INSTALLAZIONE - macOS (Apple Silicon e Intel)
+  1. Copia "Alpha D-NOX.vst3" in:  ~/Library/Audio/Plug-Ins/VST3
+     (oppure fai clic destro su "install-macos.command" > Apri)
+  2. Il plugin non e' firmato con un certificato Apple Developer: se macOS lo blocca,
+     apri il Terminale e incolla:
+        xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"Alpha D-NOX.vst3"
+  3. FL Studio > Options > Manage plugins > Find more plugins.
+
+INSTALLAZIONE - Windows (64 bit)
+  1. Copia la cartella "Alpha D-NOX.vst3" in:  C:\Program Files\Common Files\VST3
+     (oppure clic destro su "install-windows.bat" > Esegui come amministratore)
+  2. FL Studio > Options > Manage plugins > Find more plugins.
+
+USO RAPIDO
+  D-NOX ............ quanto rumore togliere (0% = niente, 100% = massimo).
+  NATURAL / FOCUS .. carattere: NATURAL e' trasparente, FOCUS pulisce di piu' tra le parole.
+  BROADBAND ........ riduzione uguale su tutto lo spettro.
+  MULTIBAND ........ 5 bande (LOW, LOW-MID, MID, HI-MID, AIR): ogni manopola dice quanta
+                     parte del D-NOX applicare in quella banda. X1..X4 = frequenze di incrocio.
+  LISTEN NOISE ..... ascolti solo il rumore che viene tolto (utile per regolare).
+  OUTPUT ........... guadagno in uscita.
+  BYPASS ........... esclude l'effetto mantenendo la latenza compensata.
+  Doppio clic su una manopola = valore di default. Clic sul display PRESET = lista preset.
+
+NOTE
+  - Latenza ~40 ms, compensata automaticamente da FL Studio.
+  - Funziona a qualsiasi sample rate (44.1 - 192 kHz), mono o stereo.
+  - Pensato per la voce parlata e cantata.

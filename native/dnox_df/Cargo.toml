@@ -1,0 +1,30 @@
+[package]
+name = "dnox_df"
+version = "1.0.0"
+edition = "2021"
+publish = false
+description = "Alpha D-NOX: thin, panic-safe C API around the DeepFilterNet3 neural speech enhancer"
+license = "MIT OR Apache-2.0"
+
+[lib]
+name = "dnox_df"
+path = "src/lib.rs"
+crate-type = ["staticlib"]
+
+[dependencies]
+# DeepFilterNet (MIT / Apache-2.0). Pinned to an exact commit for reproducible builds.
+# The DeepFilterNet3 model is embedded into the binary via the `default-model` feature,
+# so the plugin needs no external model file.
+deep_filter = { git = "https://github.com/Rikorose/DeepFilterNet", rev = "7b14b895fe7fc42cab72b4a4c1e49c982bd6404b", default-features = false, features = [
+  "tract",
+  "default-model",
+] }
+ndarray = "^0.15"
+
+[profile.release]
+opt-level = 3
+debug = false
+lto = "thin"
+codegen-units = 1
+panic = "unwind"
+incremental = false

@@ -1,0 +1,10 @@
+build/
+build-*/
+cmake-build-*/
+native/dnox_df/target/
+dist/
+.DS_Store
+*.user
+.vs/
+.idea/
+.vscode/

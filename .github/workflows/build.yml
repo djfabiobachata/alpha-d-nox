@@ -1,0 +1,141 @@
+name: Build Alpha D-NOX
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (Universal)
+            os: macos-14
+            artifact: Alpha-D-NOX-macOS
+          - name: Windows (x64)
+            os: windows-2022
+            artifact: Alpha-D-NOX-Windows
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          else
+            rustup target add x86_64-pc-windows-msvc
+          fi
+          rustc --version && cargo --version
+
+      - name: Cache cargo + JUCE
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            build/cargo
+          key: ${{ runner.os }}-dnox-${{ hashFiles('native/dnox_df/Cargo.lock', 'native/dnox_df/Cargo.toml', 'CMakeLists.txt') }}
+          restore-keys: ${{ runner.os }}-dnox-
+
+      - name: Configure (macOS)
+        if: runner.os == 'macOS'
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Engine + neural core tests
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then ./build/dnox_engine_tests; else ./build/Release/dnox_engine_tests.exe; fi
+
+      - name: Ad-hoc code signature (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          P="build/AlphaDNOX_artefacts/Release/VST3/Alpha D-NOX.vst3"
+          codesign --force --deep --sign - "$P"
+          codesign --verify --verbose "$P"
+          lipo -info "$P/Contents/MacOS/Alpha D-NOX"
+
+      - name: pluginval
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+            unzip -q pluginval.zip
+            PV="pluginval.app/Contents/MacOS/pluginval"
+          else
+            curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip
+            unzip -q pluginval.zip
+            PV="./pluginval.exe"
+          fi
+          "$PV" --strictness-level 5 --timeout-ms 900000 --validate-in-process --output-dir pluginval-logs \
+                --validate "build/AlphaDNOX_artefacts/Release/VST3/Alpha D-NOX.vst3"
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist/pkg
+          cp -R "build/AlphaDNOX_artefacts/Release/VST3/Alpha D-NOX.vst3" dist/pkg/
+          cp docs/LEGGIMI.txt dist/pkg/
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            cp scripts/install-macos.command dist/pkg/
+            chmod +x "dist/pkg/install-macos.command"
+            (cd dist/pkg && ditto -c -k --sequesterRsrc --keepParent . "../${{ matrix.artifact }}.zip")
+          else
+            cp scripts/install-windows.bat dist/pkg/
+            (cd dist/pkg && 7z a -tzip "../${{ matrix.artifact }}.zip" . > /dev/null)
+          fi
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/${{ matrix.artifact }}.zip
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pluginval-logs-${{ runner.os }}
+          path: pluginval-logs
+          if-no-files-found: ignore
+
+  release:
+    name: GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: Alpha-D-NOX-*
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+          name: Alpha D-NOX ${{ github.ref_name }}
+          body: |
+            **Alpha D-NOX** - neural voice denoiser (VST3) for macOS (Apple Silicon + Intel) and Windows x64.
+
+            - `Alpha-D-NOX-macOS.zip`: copy `Alpha D-NOX.vst3` to `~/Library/Audio/Plug-Ins/VST3` (or run `install-macos.command`).
+            - `Alpha-D-NOX-Windows.zip`: copy the `Alpha D-NOX.vst3` folder to `C:\Program Files\Common Files\VST3` (or run `install-windows.bat` as administrator).
+
+            Then rescan plugins in FL Studio (Options > Manage plugins > Find more plugins).

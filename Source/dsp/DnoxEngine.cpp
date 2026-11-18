@@ -1,0 +1,427 @@
+// Alpha D-NOX - real-time engine implementation.
+#include "DnoxEngine.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace dnox
+{
+
+namespace
+{
+constexpr int kWarmupFrames = 4;    // neural frames passed through after (re)start
+constexpr double kXoverTau = 0.05;  // crossover frequency smoothing (s)
+
+inline float lerp (float a, float b, float t) noexcept { return a + (b - a) * t; }
+} // namespace
+
+float amountToReductionDb (float amount) noexcept
+{
+    if (amount <= 0.0005f)
+        return 0.0f;
+    if (amount >= 0.995f)
+        return 999.0f;
+    return 60.0f * std::pow (amount, 1.4f);
+}
+
+float amountToRemoveFactor (float amount) noexcept
+{
+    const float db = amountToReductionDb (amount);
+    if (db <= 0.0f)
+        return 0.0f;
+    if (db >= 999.0f)
+        return 1.0f;
+    return 1.0f - std::pow (10.0f, -db / 20.0f);
+}
+
+struct DnoxEngine::Channel
+{
+    Resampler up, down;
+    std::array<float, kNeuralFrame> frameIn {}, frameOut {}, frameFb {};
+    int frameFill = 0;
+
+    std::array<float, kNeuralLatency> fbDelay {};  // pass-through path while the network warms up
+    int fbPos = 0;
+
+    std::vector<float> fifo;  // processed signal at host rate
+    int64_t fifoMask = 0, wr = 0, rd = 0;
+
+    std::vector<float> dryLine;  // latency-compensated dry signal
+    int dryPos = 0;
+
+    Crossover5 xo;
+
+    NeuralChannel* boundNN = nullptr;
+    int64_t nnFrames = 0;
+    bool nnFailed = false;
+    bool focusSent = false;
+    float lastLsnr = 0.0f;
+    bool lastFrameNeural = false;
+
+    inline void fifoPush (float v) noexcept
+    {
+        fifo[(size_t) (wr & fifoMask)] = v;
+        ++wr;
+    }
+};
+
+DnoxEngine::DnoxEngine() = default;
+DnoxEngine::~DnoxEngine() = default;
+
+void DnoxEngine::prepare (double sampleRate, int maximumBlockSize, int numChannels)
+{
+    fs = sampleRate > 0 ? sampleRate : 48000.0;
+    fsInt = (int) std::llround (fs);
+    needsResampling = fsInt != kNeuralRate;
+    maxBlock = std::max (1, maximumBlockSize);
+    numCh = std::clamp (numChannels, 1, kMaxChannels);
+
+    double hold = 0.0;
+    chans.clear();
+    for (int ch = 0; ch < kMaxChannels; ++ch)
+    {
+        auto c = std::make_unique<Channel>();
+        if (needsResampling)
+        {
+            c->up.prepare (fsInt, kNeuralRate);
+            c->down.prepare (kNeuralRate, fsInt);
+            hold = c->up.holdbackSeconds() + c->down.holdbackSeconds();
+        }
+        chans.push_back (std::move (c));
+    }
+
+    if (needsResampling)
+        prefill = (int) std::ceil ((hold + (double) kNeuralFrame / (double) kNeuralRate) * fs) + 4;
+    else
+        prefill = kNeuralFrame;
+
+    const int neuralDelayHost = (int) std::llround ((double) kNeuralLatency * fs / (double) kNeuralRate);
+    dryDelay = prefill + neuralDelayHost;
+    latency = dryDelay;
+
+    int cap = 1;
+    while (cap < 4 * (prefill + maxBlock) + 8192)
+        cap <<= 1;
+
+    for (auto& c : chans)
+    {
+        c->fifo.assign ((size_t) cap, 0.0f);
+        c->fifoMask = cap - 1;
+        c->dryLine.assign ((size_t) dryDelay, 0.0f);
+        c->xo.prepare (fs);
+        c->xo.setFrequencies (xoverCur.data());
+    }
+
+    tmpDry.assign ((size_t) maxBlock, 0.0f);
+    tmpProc.assign ((size_t) maxBlock, 0.0f);
+    scopeOut.assign ((size_t) maxBlock, 0.0f);
+    scopeRemoved.assign ((size_t) maxBlock, 0.0f);
+    reset();
+}
+
+void DnoxEngine::reset()
+{
+    for (auto& c : chans)
+    {
+        c->up.reset();
+        c->down.reset();
+        c->frameFill = 0;
+        c->frameIn.fill (0.0f);
+        c->fbDelay.fill (0.0f);
+        c->fbPos = 0;
+        std::fill (c->fifo.begin(), c->fifo.end(), 0.0f);
+        c->rd = 0;
+        c->wr = prefill;  // prefilled with silence = constant latency
+        std::fill (c->dryLine.begin(), c->dryLine.end(), 0.0f);
+        c->dryPos = 0;
+        c->xo.reset();
+        c->nnFrames = 0;  // re-run the warm-up (network still holds old audio)
+    }
+    stats = {};
+    firstBlock = true;
+}
+
+void DnoxEngine::updateTargets (const EngineParams& p)
+{
+    const float a = std::clamp (p.amount, 0.0f, 1.0f);
+    broadGainTgt = amountToRemoveFactor (a);
+    for (size_t b = 0; b < 5; ++b)
+        bandGainTgt[b] = amountToRemoveFactor (a * std::clamp (p.bandAmount[b], 0.0f, 1.0f));
+    mbMixTgt = p.multiband ? 1.0f : 0.0f;
+    noiseMixTgt = p.noiseOnly ? 1.0f : 0.0f;
+    outGainTgt = std::max (0.0f, p.outputGain);
+    bypassTgt = p.bypass ? 1.0f : 0.0f;
+    focus = p.focus;
+
+    float prev = 20.0f;
+    for (size_t i = 0; i < 4; ++i)
+    {
+        float f = std::clamp (p.crossoverHz[i], 20.0f, (float) (fs * 0.45));
+        f = std::max (f, prev * 1.25f);
+        xoverTgt[i] = f;
+        prev = f;
+    }
+
+    if (firstBlock)
+    {
+        broadGainCur = broadGainTgt;
+        bandGainCur = bandGainTgt;
+        mbMixCur = mbMixTgt;
+        noiseMixCur = noiseMixTgt;
+        outGainCur = outGainTgt;
+        bypassCur = bypassTgt;
+        xoverCur = xoverTgt;
+        for (auto& c : chans)
+            c->xo.setFrequencies (xoverCur.data());
+        firstBlock = false;
+    }
+}
+
+void DnoxEngine::runFrame (Channel& c, NeuralChannel* nn)
+{
+    // Pass-through path with exactly the network's latency.
+    for (int i = 0; i < kNeuralFrame; ++i)
+    {
+        c.frameFb[(size_t) i] = c.fbDelay[(size_t) c.fbPos];
+        c.fbDelay[(size_t) c.fbPos] = c.frameIn[(size_t) i];
+        if (++c.fbPos >= kNeuralLatency)
+            c.fbPos = 0;
+    }
+
+    bool useNeural = false;
+    if (nn != nullptr && ! c.nnFailed)
+    {
+        float lsnr = 0.0f;
+        if (nn->processFrame (c.frameIn.data(), c.frameOut.data(), lsnr))
+        {
+            c.lastLsnr = lsnr;
+            useNeural = true;
+        }
+        else
+        {
+            c.nnFailed = true;  // stay in safe pass-through mode
+        }
+    }
+
+    if (! useNeural)
+    {
+        c.frameOut = c.frameFb;
+        c.lastFrameNeural = false;
+        return;
+    }
+
+    const int64_t f = c.nnFrames++;
+    if (f < kWarmupFrames)
+    {
+        c.frameOut = c.frameFb;
+    }
+    else if (f == kWarmupFrames)
+    {
+        for (int i = 0; i < kNeuralFrame; ++i)
+        {
+            const float w = (float) (i + 1) / (float) kNeuralFrame;
+            c.frameOut[(size_t) i] = lerp (c.frameFb[(size_t) i], c.frameOut[(size_t) i], w);
+        }
+    }
+    c.lastFrameNeural = f >= kWarmupFrames;
+}
+
+void DnoxEngine::process (float* const* io, int numChannels, int numSamples,
+                          const EngineParams& params, NeuralSet* neural)
+{
+    if (chans.empty() || numSamples <= 0)
+        return;
+
+    updateTargets (params);
+    numChannels = std::min (numChannels, kMaxChannels);
+
+    stats.inPeak = stats.outPeak = 0.0f;
+    double inSum = 0, outSum = 0, remSum = 0;
+    int total = 0;
+    scopeSize = 0;
+
+    int offset = 0;
+    while (offset < numSamples)
+    {
+        const int n = std::min (maxBlock, numSamples - offset);
+        float* ptrs[kMaxChannels] {};
+        for (int ch = 0; ch < numChannels; ++ch)
+            ptrs[ch] = io[ch] + offset;
+
+        // input level
+        for (int ch = 0; ch < numChannels; ++ch)
+            for (int i = 0; i < n; ++i)
+            {
+                const float v = ptrs[ch][i];
+                stats.inPeak = std::max (stats.inPeak, std::abs (v));
+                inSum += (double) v * v;
+            }
+
+        processChunk (ptrs, numChannels, n, neural);
+
+        for (int ch = 0; ch < numChannels; ++ch)
+            for (int i = 0; i < n; ++i)
+            {
+                const float v = ptrs[ch][i];
+                stats.outPeak = std::max (stats.outPeak, std::abs (v));
+                outSum += (double) v * v;
+            }
+        for (int i = 0; i < n; ++i)
+            remSum += (double) scopeRemoved[(size_t) i] * scopeRemoved[(size_t) i];
+
+        total += n;
+        offset += n;
+    }
+
+    const double denom = (double) std::max (1, total * numChannels);
+    stats.inRms = (float) std::sqrt (inSum / denom);
+    stats.outRms = (float) std::sqrt (outSum / denom);
+    stats.removedRms = (float) std::sqrt (remSum / (double) std::max (1, total));
+
+    float lsnr = 0.0f;
+    bool active = false;
+    for (int ch = 0; ch < numChannels; ++ch)
+    {
+        lsnr += chans[(size_t) ch]->lastLsnr;
+        active = active || chans[(size_t) ch]->lastFrameNeural;
+    }
+    stats.lsnrDb = lsnr / (float) numChannels;
+    stats.neuralActive = active;
+}
+
+void DnoxEngine::processChunk (float* const* io, int numChannels, int n, NeuralSet* neural)
+{
+    // crossover smoothing (per chunk)
+    {
+        const double a = 1.0 - std::exp (-(double) n / (kXoverTau * fs));
+        bool changed = false;
+        for (size_t i = 0; i < 4; ++i)
+        {
+            const float nv = (float) (xoverCur[i] + (xoverTgt[i] - xoverCur[i]) * a);
+            if (std::abs (nv - xoverCur[i]) > 0.01f)
+                changed = true;
+            xoverCur[i] = std::abs (xoverTgt[i] - nv) < 0.05f ? xoverTgt[i] : nv;
+        }
+        if (changed)
+            for (auto& c : chans)
+                c->xo.setFrequencies (xoverCur.data());
+    }
+
+    std::fill (scopeOut.begin(), scopeOut.begin() + n, 0.0f);
+    std::fill (scopeRemoved.begin(), scopeRemoved.begin() + n, 0.0f);
+    const float scopeScale = 1.0f / (float) numChannels;
+    const float invN = 1.0f / (float) n;
+
+    for (int ch = 0; ch < numChannels; ++ch)
+    {
+        Channel& c = *chans[(size_t) ch];
+        float* x = io[ch];
+
+        NeuralChannel* nn = neural != nullptr ? neural->channels[(size_t) ch].get() : nullptr;
+        if (nn != c.boundNN)
+        {
+            c.boundNN = nn;
+            c.nnFrames = 0;
+            c.nnFailed = false;
+            if (nn != nullptr)
+                nn->setCharacter (focus);
+            c.focusSent = focus;
+        }
+        else if (nn != nullptr && c.focusSent != focus)
+        {
+            nn->setCharacter (focus);
+            c.focusSent = focus;
+        }
+
+        auto pushNeural = [&] (float v)
+        {
+            c.frameIn[(size_t) c.frameFill++] = v;
+            if (c.frameFill == kNeuralFrame)
+            {
+                c.frameFill = 0;
+                runFrame (c, nn);
+                if (needsResampling)
+                {
+                    for (int k = 0; k < kNeuralFrame; ++k)
+                        c.down.push (c.frameOut[(size_t) k], [&] (float y) { c.fifoPush (y); });
+                }
+                else
+                {
+                    for (int k = 0; k < kNeuralFrame; ++k)
+                        c.fifoPush (c.frameOut[(size_t) k]);
+                }
+            }
+        };
+
+        for (int i = 0; i < n; ++i)
+        {
+            const float v = x[i];
+            tmpDry[(size_t) i] = c.dryLine[(size_t) c.dryPos];
+            c.dryLine[(size_t) c.dryPos] = v;
+            if (++c.dryPos >= dryDelay)
+                c.dryPos = 0;
+
+            if (needsResampling)
+                c.up.push (v, pushNeural);
+            else
+                pushNeural (v);
+        }
+
+        for (int i = 0; i < n; ++i)
+        {
+            if (c.rd < c.wr)
+                tmpProc[(size_t) i] = c.fifo[(size_t) (c.rd++ & c.fifoMask)];
+            else
+            {
+                tmpProc[(size_t) i] = 0.0f;  // should never happen (prefill covers hold-back)
+                ++stats.underruns;
+            }
+        }
+
+        double bands[5];
+        for (int i = 0; i < n; ++i)
+        {
+            const float t = (float) (i + 1) * invN;
+            const float dry = tmpDry[(size_t) i];
+            const float res = dry - tmpProc[(size_t) i];  // what the network removes
+
+            // broadband
+            const float gB = lerp (broadGainCur, broadGainTgt, t);
+            const float remB = gB * res;
+            const float outB = dry - remB;
+
+            // multiband (always run so filter states stay warm)
+            c.xo.split ((double) res, bands);
+            double remM = 0.0;
+            for (size_t b = 0; b < 5; ++b)
+                remM += (double) lerp (bandGainCur[b], bandGainTgt[b], t) * bands[b];
+            const float dryAp = (float) c.xo.allpassDry ((double) dry);
+            const float outM = dryAp - (float) remM;
+
+            const float mb = lerp (mbMixCur, mbMixTgt, t);
+            const float removed = remB + ((float) remM - remB) * mb;
+            const float out = outB + (outM - outB) * mb;
+
+            const float nm = lerp (noiseMixCur, noiseMixTgt, t);
+            float y = (out + (removed - out) * nm) * lerp (outGainCur, outGainTgt, t);
+
+            const float bp = lerp (bypassCur, bypassTgt, t);
+            y = y + (dry - y) * bp;
+
+            x[i] = y;
+            scopeOut[(size_t) i] += y * scopeScale;
+            scopeRemoved[(size_t) i] += removed * scopeScale * (1.0f - bp);
+        }
+    }
+
+    broadGainCur = broadGainTgt;
+    bandGainCur = bandGainTgt;
+    mbMixCur = mbMixTgt;
+    noiseMixCur = noiseMixTgt;
+    outGainCur = outGainTgt;
+    bypassCur = bypassTgt;
+    scopeSize = n;
+}
+
+} // namespace dnox

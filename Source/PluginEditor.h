@@ -1,0 +1,82 @@
+// Alpha D-NOX - editor.
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+
+#include "PluginProcessor.h"
+#include "ui/DnoxLookAndFeel.h"
+#include "ui/Widgets.h"
+
+class AlphaDnoxEditor final : public juce::AudioProcessorEditor, private juce::Timer
+{
+public:
+    static constexpr int kBaseWidth = 1000;
+    static constexpr int kBaseHeight = 640;
+
+    explicit AlphaDnoxEditor (AlphaDnoxProcessor&);
+    ~AlphaDnoxEditor() override;
+
+    void paint (juce::Graphics&) override {}
+    void resized() override;
+
+private:
+    /** Everything is laid out at 1000x640 inside this component, then scaled. */
+    class Content final : public juce::Component
+    {
+    public:
+        Content();
+        void paint (juce::Graphics&) override;
+
+    private:
+        juce::Image noise;
+    };
+
+    void timerCallback() override;
+    void layout();
+    void setChoice (const char* id, int index);
+    void showPresetMenu();
+    void stepPreset (int delta);
+    void mouseDown (const juce::MouseEvent&) override;
+
+    AlphaDnoxProcessor& proc;
+    dnox::ui::DnoxLookAndFeel lnf;
+    Content content;
+
+    // top bar
+    dnox::ui::Lcd presetLcd { 19.0f, juce::Justification::centredLeft };
+    juce::TextButton prevBtn, nextBtn;
+    dnox::ui::LabeledKnob outKnob { "OUTPUT", "small", false };
+    juce::TextButton bypassBtn;
+
+    // neural core
+    dnox::ui::LabeledKnob dnoxKnob { {}, "big", false };
+    dnox::ui::Lcd dnoxLcd { 21.0f };
+    juce::TextButton naturalBtn { "NATURAL" }, focusBtn { "FOCUS" };
+    dnox::ui::Lcd engineLcd { 14.0f };
+
+    // levels
+    dnox::ui::VuMeter vuIn { "INPUT" }, vuOut { "OUTPUT" };
+    dnox::ui::LedBar reductionBar { 16, 30.0f, "dB" };
+
+    // scope
+    dnox::ui::ActivityScope scope;
+    juce::TextButton listenOutBtn { "OUTPUT" }, listenNoiseBtn { "NOISE" };
+
+    // multiband
+    juce::TextButton broadBtn { "BROADBAND" }, multiBtn { "MULTIBAND" };
+    std::unique_ptr<dnox::ui::LabeledKnob> bandKnobs[5];
+    std::unique_ptr<dnox::ui::LabeledKnob> xoverKnobs[4];
+
+    dnox::ui::Terminal terminal;
+
+    using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
+    using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
+    std::vector<std::unique_ptr<SliderAttachment>> sliderAttachments;
+    std::unique_ptr<ButtonAttachment> bypassAttachment;
+
+    float reductionSmoothed = 0.0f;
+    int blink = 0;
+    std::unique_ptr<juce::TooltipWindow> tooltips;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AlphaDnoxEditor)
+};

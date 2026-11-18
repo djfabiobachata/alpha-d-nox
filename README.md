@@ -1,0 +1,84 @@
+# Alpha D-NOX
+
+**Riduttore di rumore neurale per la voce, in formato VST3 per macOS (Apple Silicon + Intel) e Windows x64.**
+Pensato per FL Studio (funziona in qualsiasi DAW VST3).
+
+![Alpha D-NOX](docs/screenshot.png)
+
+Alpha D-NOX separa la voce dal rumore con una rete neurale ([DeepFilterNet3](https://github.com/Rikorose/DeepFilterNet)),
+come fanno i denoiser "AI" di fascia alta. Rimuove ronzii, fruscii, rumore di stanza, traffico, ventole e condizionatori
+mantenendo la voce naturale. Con una sola manopola, **D-NOX**, scegli quanto rumore togliere.
+
+## Funzioni
+
+| Controllo | Cosa fa |
+|---|---|
+| **D-NOX** | Quantità di riduzione: 0% = nessuna, 100% = massima (il display mostra i dB di riduzione massima). |
+| **NATURAL / FOCUS** | Carattere della rete: *Natural* è trasparente; *Focus* attiva un post-filtro più aggressivo tra le parole. |
+| **BROADBAND / MULTIBAND** | Riduzione uniforme, oppure 5 bande (LOW, LOW-MID, MID, HI-MID, AIR) con crossover regolabili (X1–X4). |
+| **LISTEN: OUTPUT / NOISE** | Ascolta il risultato o solo il rumore che viene rimosso. |
+| **OUTPUT** | Guadagno di uscita (-24 / +12 dB). |
+| **BYPASS** | Esclusione con latenza compensata (nessuno sfasamento nel mix). |
+| VU IN/OUT, NOISE REMOVED, SCOPE | Livelli, quantità di riduzione e attività di voce/rumore in tempo reale. |
+| Preset | 8 preset di fabbrica (clic sul display PRESET o frecce). |
+
+Dettagli tecnici:
+- motore neurale a 48 kHz con ricampionamento band-limited interno: funziona a ogni sample rate (44.1–192 kHz), in mono o in stereo;
+- latenza fissa di circa 40 ms, riportata all'host: FL Studio la compensa automaticamente;
+- la riduzione è applicata con allineamento al campione, quindi a D-NOX parziale non ci sono effetti di filtro a pettine;
+- il modello è incorporato nel plugin: nessun file esterno, nessuna connessione internet;
+- se il motore neurale avesse un problema, il plugin passa il segnale pulito invece di bloccare la DAW.
+
+## Download e installazione
+
+Scarica lo zip per il tuo sistema dalla pagina **[Releases](../../releases)** (oppure, per l'ultima build, da **Actions → ultima esecuzione → Artifacts**).
+
+**macOS**
+1. Copia `Alpha D-NOX.vst3` in `~/Library/Audio/Plug-Ins/VST3`. In alternativa, fai clic destro su `install-macos.command` e scegli **Apri**.
+2. Il plugin non è firmato con un certificato Apple Developer. Se macOS lo blocca, lancia questo comando nel Terminale:
+   ```
+   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"Alpha D-NOX.vst3"
+   ```
+3. In FL Studio: *Options → Manage plugins → Find more plugins*.
+
+**Windows**
+1. Copia la cartella `Alpha D-NOX.vst3` in `C:\Program Files\Common Files\VST3`. In alternativa, fai clic destro su `install-windows.bat` e scegli **Esegui come amministratore**.
+2. In FL Studio: *Options → Manage plugins → Find more plugins*.
+
+## Compilare dai sorgenti
+
+I binari vengono compilati automaticamente da GitHub Actions (`.github/workflows/build.yml`) a ogni push. Per creare una nuova release basta un tag `vX.Y.Z`.
+
+Per compilare in locale servono CMake ≥ 3.22, un compilatore C++17 (Xcode o Visual Studio 2022) e Rust (`rustup`):
+
+```bash
+# macOS (universal)
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+cmake --build build --config Release
+
+# Windows
+cmake -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release
+```
+
+Il plugin si trova in `build/AlphaDNOX_artefacts/Release/VST3/`. Il programma `dnox_engine_tests` verifica latenza, allineamento,
+assenza di dropout a ogni sample rate e riduzione del rumore della rete reale.
+
+### Struttura
+
+```
+native/dnox_df/     wrapper Rust (C API, a prova di panic) attorno a DeepFilterNet3, modello incorporato
+Source/dsp/         motore C++: ricampionamento, FIFO a latenza costante, crossover LR4 a 5 bande
+Source/ui/          grafica (look & feel, VU, scope, LCD, terminale)
+Source/             processor JUCE, parametri e preset, editor
+tests/              test del motore
+```
+
+## Licenze
+
+- Codice di Alpha D-NOX: © Alpha Audio.
+- [JUCE 8](https://juce.com) è distribuito con licenza AGPLv3 o commerciale. Per uso personale non c'è problema. Se intendi **vendere o distribuire** il plugin a codice chiuso, ti serve una licenza JUCE adeguata (per piccoli fatturati è gratuita: verifica le condizioni su juce.com).
+- DeepFilterNet (codice e modello): MIT / Apache-2.0, © Hendrik Schröter.
+- Font: Black Ops One, Rajdhani, Share Tech Mono — SIL Open Font License (vedi `assets/fonts/`).
+- VST è un marchio di Steinberg Media Technologies GmbH.

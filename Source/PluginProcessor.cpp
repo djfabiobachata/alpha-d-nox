@@ -1,0 +1,267 @@
+// Alpha D-NOX - audio processor implementation.
+#include "PluginProcessor.h"
+#include "Parameters.h"
+#include "PluginEditor.h"
+
+#include "dnox_df.h"
+
+#include <mutex>
+
+namespace
+{
+/** One DeepFilterNet3 instance seen through the engine's NeuralChannel interface. */
+class DfChannel final : public dnox::NeuralChannel
+{
+public:
+    explicit DfChannel (DnoxDf* s) : st (s) {}
+    ~DfChannel() override { dnox_df_free (st); }
+
+    bool processFrame (const float* in, float* out, float& lsnr) override
+    {
+        return dnox_df_process (st, in, out, &lsnr) == 0;
+    }
+    void setCharacter (bool focus) override { dnox_df_set_character (st, focus ? 1 : 0); }
+
+private:
+    DnoxDf* st;
+};
+
+/** The model is parsed/optimised once per process and cloned for every channel of
+    every plugin instance (cloning is fast and needs no file access). */
+struct ModelCache
+{
+    ~ModelCache()
+    {
+        if (proto != nullptr)
+            dnox_df_free (proto);
+    }
+
+    DnoxDf* makeInstance()
+    {
+        const std::lock_guard<std::mutex> lock (mutex);
+        if (proto == nullptr && ! failed)
+        {
+            proto = dnox_df_create();
+            failed = proto == nullptr;
+        }
+        return proto != nullptr ? dnox_df_clone (proto) : nullptr;
+    }
+
+    std::mutex mutex;
+    DnoxDf* proto = nullptr;
+    bool failed = false;
+};
+} // namespace
+
+//==============================================================================
+AlphaDnoxProcessor::AlphaDnoxProcessor()
+    : AudioProcessor (BusesProperties()
+                          .withInput ("Input", juce::AudioChannelSet::stereo(), true)
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      apvts (*this, nullptr, "ALPHA_DNOX", dnox::params::createLayout())
+{
+    using namespace dnox::params;
+    pAmount = apvts.getRawParameterValue (amount);
+    pMode = apvts.getRawParameterValue (mode);
+    pCharacter = apvts.getRawParameterValue (character);
+    pListen = apvts.getRawParameterValue (listen);
+    pOutput = apvts.getRawParameterValue (output);
+    pBypass = apvts.getRawParameterValue (bypass);
+    for (int i = 0; i < kNumBands; ++i)
+        pBands[(size_t) i] = apvts.getRawParameterValue (band (i));
+    for (int i = 0; i < kNumXovers; ++i)
+        pXovers[(size_t) i] = apvts.getRawParameterValue (xover (i));
+    bypassParam = apvts.getParameter (bypass);
+
+    startEngineLoader();
+}
+
+AlphaDnoxProcessor::~AlphaDnoxProcessor()
+{
+    if (loader.joinable())
+        loader.join();
+    neural.store (nullptr);
+    neuralOwned.reset();
+}
+
+void AlphaDnoxProcessor::startEngineLoader()
+{
+    loader = std::thread ([this]
+    {
+        juce::Thread::setCurrentThreadName ("Alpha D-NOX model loader");
+        juce::SharedResourcePointer<ModelCache> cache;
+
+        auto set = std::make_unique<dnox::NeuralSet>();
+        for (auto& ch : set->channels)
+        {
+            DnoxDf* s = cache->makeInstance();
+            if (s == nullptr)
+            {
+                engineState.store (EngineState::failed);
+                return;
+            }
+            ch = std::make_unique<DfChannel> (s);
+        }
+        neuralOwned = std::move (set);
+        neural.store (neuralOwned.get(), std::memory_order_release);
+        engineState.store (EngineState::ready);
+    });
+}
+
+//==============================================================================
+bool AlphaDnoxProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    const auto in = layouts.getMainInputChannelSet();
+    const auto out = layouts.getMainOutputChannelSet();
+    if (in != out)
+        return false;
+    return out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo();
+}
+
+void AlphaDnoxProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+{
+    const int channels = juce::jmax (1, juce::jmin (2, getTotalNumOutputChannels()));
+    engine.prepare (sampleRate, juce::jmax (32, samplesPerBlock), channels);
+    currentRate.store (sampleRate);
+    currentLatency.store (engine.getLatencySamples());
+    setLatencySamples (engine.getLatencySamples());
+    histAccOut = histAccRem = 0.0f;
+    histCount = 0;
+}
+
+void AlphaDnoxProcessor::releaseResources() {}
+
+void AlphaDnoxProcessor::reset()
+{
+    engine.reset();
+}
+
+void AlphaDnoxProcessor::pushHistory (const float* out, const float* removed, int n)
+{
+    for (int i = 0; i < n; ++i)
+    {
+        histAccOut = juce::jmax (histAccOut, std::abs (out[i]));
+        histAccRem = juce::jmax (histAccRem, std::abs (removed[i]));
+        if (++histCount >= kHistoryHop)
+        {
+            const int w = histWrite.load (std::memory_order_relaxed);
+            histOut[(size_t) w].store (histAccOut, std::memory_order_relaxed);
+            histRemoved[(size_t) w].store (histAccRem, std::memory_order_relaxed);
+            histWrite.store ((w + 1) % kHistorySize, std::memory_order_release);
+            histAccOut = histAccRem = 0.0f;
+            histCount = 0;
+        }
+    }
+}
+
+void AlphaDnoxProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    juce::ScopedNoDenormals noDenormals;
+
+    const int numIn = getTotalNumInputChannels();
+    const int numOut = getTotalNumOutputChannels();
+    for (int ch = numIn; ch < numOut; ++ch)
+        buffer.clear (ch, 0, buffer.getNumSamples());
+
+    const int channels = juce::jmin (2, numOut, buffer.getNumChannels());
+    if (channels <= 0 || buffer.getNumSamples() == 0)
+        return;
+
+    dnox::EngineParams p;
+    p.amount = pAmount->load() * 0.01f;
+    p.multiband = pMode->load() > 0.5f;
+    p.focus = pCharacter->load() > 0.5f;
+    p.noiseOnly = pListen->load() > 0.5f;
+    p.outputGain = juce::Decibels::decibelsToGain (pOutput->load());
+    p.bypass = pBypass->load() > 0.5f;
+    for (size_t i = 0; i < 5; ++i)
+        p.bandAmount[i] = pBands[i]->load() * 0.01f;
+    for (size_t i = 0; i < 4; ++i)
+        p.crossoverHz[i] = pXovers[i]->load();
+
+    engine.process (buffer.getArrayOfWritePointers(), channels, buffer.getNumSamples(), p,
+                    neural.load (std::memory_order_acquire));
+
+    const auto& s = engine.getStats();
+    meters.inRms.store (s.inRms);
+    meters.outRms.store (s.outRms);
+    meters.inPeak.store (s.inPeak);
+    meters.outPeak.store (s.outPeak);
+    meters.removedRms.store (s.removedRms);
+    meters.lsnr.store (s.lsnrDb);
+    meters.neuralActive.store (s.neuralActive);
+
+    // the engine exposes scope data of its last internal chunk; for activity history we
+    // only need peaks, so the last chunk is representative enough when blocks are split.
+    pushHistory (engine.getScopeOutput(), engine.getScopeRemoved(), engine.getScopeSize());
+}
+
+//==============================================================================
+int AlphaDnoxProcessor::getNumPrograms()
+{
+    return dnox::params::numFactoryPresets;
+}
+
+void AlphaDnoxProcessor::setCurrentProgram (int index)
+{
+    using namespace dnox::params;
+    if (! juce::isPositiveAndBelow (index, numFactoryPresets))
+        return;
+    currentProgram = index;
+    const auto& pr = factoryPresets[index];
+
+    auto set = [this] (const juce::String& id, float value)
+    {
+        if (auto* prm = apvts.getParameter (id))
+            prm->setValueNotifyingHost (prm->convertTo0to1 (value));
+    };
+    set (amount, pr.amount);
+    set (mode, (float) pr.mode);
+    set (character, (float) pr.character);
+    for (int i = 0; i < kNumBands; ++i)
+        set (band (i), pr.bands[i]);
+    for (int i = 0; i < kNumXovers; ++i)
+        set (xover (i), pr.xovers[i]);
+    set (output, pr.outputDb);
+    set (listen, 0.0f);
+}
+
+const juce::String AlphaDnoxProcessor::getProgramName (int index)
+{
+    if (juce::isPositiveAndBelow (index, dnox::params::numFactoryPresets))
+        return dnox::params::factoryPresets[index].name;
+    return {};
+}
+
+void AlphaDnoxProcessor::getStateInformation (juce::MemoryBlock& destData)
+{
+    auto state = apvts.copyState();
+    state.setProperty ("program", currentProgram, nullptr);
+    state.setProperty ("version", JucePlugin_VersionString, nullptr);
+    if (auto xml = state.createXml())
+        copyXmlToBinary (*xml, destData);
+}
+
+void AlphaDnoxProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    if (auto xml = getXmlFromBinary (data, sizeInBytes))
+    {
+        if (xml->hasTagName (apvts.state.getType()))
+        {
+            auto tree = juce::ValueTree::fromXml (*xml);
+            currentProgram = juce::jlimit (0, dnox::params::numFactoryPresets - 1, (int) tree.getProperty ("program", 0));
+            apvts.replaceState (tree);
+        }
+    }
+}
+
+//==============================================================================
+juce::AudioProcessorEditor* AlphaDnoxProcessor::createEditor()
+{
+    return new AlphaDnoxEditor (*this);
+}
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
+{
+    return new AlphaDnoxProcessor();
+}
