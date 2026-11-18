@@ -67,6 +67,10 @@ AlphaDnoxProcessor::AlphaDnoxProcessor()
     pListen = apvts.getRawParameterValue (listen);
     pOutput = apvts.getRawParameterValue (output);
     pBypass = apvts.getRawParameterValue (bypass);
+    pSource = apvts.getRawParameterValue (source);
+    pDehiss = apvts.getRawParameterValue (dehiss);
+    pDeclick = apvts.getRawParameterValue (declick);
+    pDehum = apvts.getRawParameterValue (dehum);
     for (int i = 0; i < kNumBands; ++i)
         pBands[(size_t) i] = apvts.getRawParameterValue (band (i));
     for (int i = 0; i < kNumXovers; ++i)
@@ -174,6 +178,10 @@ void AlphaDnoxProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     p.noiseOnly = pListen->load() > 0.5f;
     p.outputGain = juce::Decibels::decibelsToGain (pOutput->load());
     p.bypass = pBypass->load() > 0.5f;
+    p.music = pSource->load() > 0.5f;
+    p.dehiss = pDehiss->load() > 0.5f;
+    p.declick = pDeclick->load() > 0.5f;
+    p.dehum = pDehum->load() > 0.5f;
     for (size_t i = 0; i < 5; ++i)
         p.bandAmount[i] = pBands[i]->load() * 0.01f;
     for (size_t i = 0; i < 4; ++i)
@@ -190,6 +198,8 @@ void AlphaDnoxProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     meters.removedRms.store (s.removedRms);
     meters.lsnr.store (s.lsnrDb);
     meters.neuralActive.store (s.neuralActive);
+    meters.clicks.store (s.clicksRepaired);
+    meters.humHz.store (s.humHz);
 
     // the engine exposes scope data of its last internal chunk; for activity history we
     // only need peaks, so the last chunk is representative enough when blocks are split.
@@ -224,6 +234,10 @@ void AlphaDnoxProcessor::setCurrentProgram (int index)
         set (xover (i), pr.xovers[i]);
     set (output, pr.outputDb);
     set (listen, 0.0f);
+    set (source, (float) pr.source);
+    set (dehiss, pr.hiss ? 1.0f : 0.0f);
+    set (declick, pr.click ? 1.0f : 0.0f);
+    set (dehum, pr.hum ? 1.0f : 0.0f);
 }
 
 const juce::String AlphaDnoxProcessor::getProgramName (int index)

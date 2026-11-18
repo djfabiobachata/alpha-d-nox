@@ -5,6 +5,7 @@
 #pragma once
 
 #include "Crossover.h"
+#include "MusicRestorer.h"
 #include "Resampler.h"
 
 #include <array>
@@ -47,6 +48,8 @@ struct EngineParams
     bool noiseOnly = false;                      // listen to what is removed
     float outputGain = 1.0f;                     // linear
     bool bypass = false;
+    bool music = false;                          // SOURCE: false = VOICE (neural), true = MUSIC (restore)
+    bool dehiss = true, declick = true, dehum = false;  // MUSIC options
 };
 
 struct EngineStats
@@ -57,6 +60,8 @@ struct EngineStats
     float lsnrDb = 0;
     bool neuralActive = false;
     uint32_t underruns = 0;
+    int clicksRepaired = 0;
+    int humHz = 50;
 };
 
 /** Reduction (dB) applied at a given amount (0..1). Returns >= 999 for "full". */
@@ -91,6 +96,7 @@ private:
     struct Channel;
     void processChunk (float* const* io, int numChannels, int n, NeuralSet* neural);
     void runFrame (Channel& c, NeuralChannel* nn);
+    void runVoice (Channel& c, NeuralChannel* nn);
     void updateTargets (const EngineParams& p);
 
     std::vector<std::unique_ptr<Channel>> chans;
@@ -113,6 +119,8 @@ private:
     std::array<float, 4> xoverCur { 150.0f, 600.0f, 2500.0f, 7000.0f };
     std::array<float, 4> xoverTgt { 150.0f, 600.0f, 2500.0f, 7000.0f };
     bool focus = false;
+    bool music = false;
+    RestoreOptions restoreOpts;
     bool firstBlock = true;
 
     std::vector<float> tmpDry, tmpProc, scopeOut, scopeRemoved;

@@ -20,6 +20,9 @@ INSTALLAZIONE - Windows (64 bit)
      DaVinci Resolve: riavvia, poi Fairlight > Effects > Audio FX.
 
 USO RAPIDO
+  VOICE / MUSIC .... VOICE = rete neurale per la voce. MUSIC = restauro di canzoni e
+                     registrazioni vecchie (non cancella la musica).
+  HISS/CLICK/HUM ... (MUSIC) fruscio, click e crackle, ronzio 50/60 Hz.
   D-NOX ............ quanto rumore togliere (0% = niente, 100% = massimo).
   NATURAL / FOCUS .. carattere: NATURAL e' trasparente, FOCUS pulisce di piu' tra le parole.
   BROADBAND ........ riduzione uguale su tutto lo spettro.

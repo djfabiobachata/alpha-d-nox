@@ -311,6 +311,20 @@ void DnoxLookAndFeel::drawButtonBackground (Graphics& g, Button& b, const Colour
     g.setColour (on ? colours::cyan.withAlpha (0.55f) : Colours::black.withAlpha (0.7f));
     g.drawRoundedRectangle (r.reduced (0.5f), 4.0f, 1.0f);
 
+    if (kind == "led")
+    {
+        auto led = Rectangle<float> (8.0f, 8.0f).withCentre ({ r.getX() + 11.0f, r.getCentreY() });
+        if (on)
+        {
+            g.setColour (colours::cyan.withAlpha (0.3f));
+            g.fillEllipse (led.expanded (3.0f));
+            g.setColour (colours::cyan);
+        }
+        else
+            g.setColour (Colour (0xff0d2a2e));
+        g.fillEllipse (led);
+    }
+
     if (kind == "lamp")
     {
         auto led = r.reduced (r.getWidth() * 0.28f, 0).removeFromTop (5.0f).translated (0, 4.0f);
@@ -370,6 +384,12 @@ void DnoxLookAndFeel::drawButtonText (Graphics& g, TextButton& b, bool, bool dow
     }
 
     auto tr = r;
+    if (kind == "led")
+    {
+        drawGlowText (g, b.getButtonText(), tr.withTrimmedLeft (21.0f).translated (0, down ? 1.0f : 0.0f), Fonts::label (15.0f),
+                      col, Justification::centredLeft, on ? 0.5f : 0.0f);
+        return;
+    }
     if (kind == "lamp")
         tr = tr.withTrimmedTop (8.0f);
     drawGlowText (g, b.getButtonText(), tr.translated (0, down ? 1.0f : 0.0f), getTextButtonFont (b, b.getHeight()), col,

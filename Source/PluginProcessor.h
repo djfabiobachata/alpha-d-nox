@@ -55,6 +55,7 @@ public:
         std::atomic<float> inRms { 0 }, outRms { 0 }, inPeak { 0 }, outPeak { 0 };
         std::atomic<float> removedRms { 0 }, lsnr { 0 };
         std::atomic<bool> neuralActive { false };
+        std::atomic<int> clicks { 0 }, humHz { 50 };
     } meters;
 
     /** Activity history for the scope: one entry per kHistoryHop samples. */
@@ -82,6 +83,10 @@ private:
     std::atomic<float>* pListen = nullptr;
     std::atomic<float>* pOutput = nullptr;
     std::atomic<float>* pBypass = nullptr;
+    std::atomic<float>* pSource = nullptr;
+    std::atomic<float>* pDehiss = nullptr;
+    std::atomic<float>* pDeclick = nullptr;
+    std::atomic<float>* pDehum = nullptr;
     std::array<std::atomic<float>*, 5> pBands {};
     std::array<std::atomic<float>*, 4> pXovers {};
     juce::AudioProcessorParameter* bypassParam = nullptr;

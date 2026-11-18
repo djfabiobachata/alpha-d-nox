@@ -3,7 +3,7 @@ cmake_minimum_required (VERSION 3.22)
 set (CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "Minimum macOS version")
 set (CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project (AlphaDNOX VERSION 1.0.1 LANGUAGES C CXX)
+project (AlphaDNOX VERSION 1.1.0 LANGUAGES C CXX)
 
 set (CMAKE_CXX_STANDARD 17)
 set (CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -40,7 +40,7 @@ else ()
 endif ()
 
 # ---------------------------------------------------------------------------- engine
-add_library (dnox_engine STATIC Source/dsp/DnoxEngine.cpp)
+add_library (dnox_engine STATIC Source/dsp/DnoxEngine.cpp Source/dsp/MusicRestorer.cpp)
 target_include_directories (dnox_engine PUBLIC Source/dsp)
 set_target_properties (dnox_engine PROPERTIES POSITION_INDEPENDENT_CODE ON)
 

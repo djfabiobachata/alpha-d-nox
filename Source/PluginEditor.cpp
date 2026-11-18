@@ -66,7 +66,7 @@ void AlphaDnoxEditor::Content::paint (Graphics& g)
         // cyan underline accent
         g.setGradientFill (ColourGradient (colours::cyan, 30, 0, colours::violet, 360, 0, false));
         g.fillRect (30.0f, 58.0f, 210.0f, 2.0f);
-        DnoxLookAndFeel::drawGlowText (g, "NEURAL VOICE DENOISER", { 30, 60, 330, 16 }, Fonts::label (13.0f),
+        DnoxLookAndFeel::drawGlowText (g, "NEURAL VOICE DENOISER  /  MUSIC RESTORER", { 30, 60, 340, 16 }, Fonts::label (13.0f),
                                        colours::cyan, Justification::centredLeft, 0.3f);
 
         DnoxLookAndFeel::drawGlowText (g, "PRESET", { 380, 4, 120, 14 }, Fonts::label (12.0f), colours::textDim,
@@ -87,7 +87,7 @@ void AlphaDnoxEditor::Content::paint (Graphics& g)
         }
     }
 
-    DnoxLookAndFeel::drawPanel (g, panelCore, "NEURAL CORE");
+    DnoxLookAndFeel::drawPanel (g, panelCore, musicMode ? "RESTORE CORE  -  MUSIC" : "NEURAL CORE  -  VOICE");
     DnoxLookAndFeel::drawPanel (g, panelLevels, "LEVELS");
     DnoxLookAndFeel::drawPanel (g, panelScope, "MONITOR SCOPE");
     DnoxLookAndFeel::drawPanel (g, panelBands, "MULTIBAND SHAPING");
@@ -96,8 +96,9 @@ void AlphaDnoxEditor::Content::paint (Graphics& g)
     auto label = [&] (const String& t, Rectangle<float> rr, Justification j = Justification::centred) {
         DnoxLookAndFeel::drawGlowText (g, t, rr, Fonts::label (14.0f), colours::text, j, 0.0f);
     };
-    label ("CHARACTER", { 294, 128, 86, 18 });
-    label ("ENGINE", { 294, 296, 86, 18 });
+    label ("SOURCE", { 294, 126, 86, 18 });
+    label ("CHARACTER", { 294, 214, 86, 18 });
+    label ("RESTORE", { 294, 300, 86, 18 });
     label ("NOISE REMOVED", { 408, 344, 226, 16 });
     label ("LISTEN", { 668, 346, 72, 46 });
     label ("MODE", { 28, 452, 108, 16 });
@@ -155,16 +156,33 @@ AlphaDnoxEditor::AlphaDnoxEditor (AlphaDnoxProcessor& p)
     dnoxKnob.slider.setTooltip ("D-NOX: how much noise is removed");
     content.addAndMakeVisible (dnoxLcd);
 
-    for (auto* b : { &naturalBtn, &focusBtn })
+    for (auto* b : { &voiceBtn, &musicBtn, &naturalBtn, &focusBtn })
     {
         b->getProperties().set ("kind", "lamp");
         content.addAndMakeVisible (b);
     }
+    voiceBtn.onClick = [this] { setChoice (source, 0); };
+    musicBtn.onClick = [this] { setChoice (source, 1); };
+    voiceBtn.setTooltip ("VOICE: neural speech denoiser (dialogue, vocals, podcasts)");
+    musicBtn.setTooltip ("MUSIC: restoration for old songs and recordings (hiss, clicks, hum) - keeps the music");
     naturalBtn.onClick = [this] { setChoice (character, 0); };
     focusBtn.onClick = [this] { setChoice (character, 1); };
-    naturalBtn.setTooltip ("NATURAL: transparent, keeps breaths and room");
-    focusBtn.setTooltip ("FOCUS: stronger suppression between words");
-    content.addAndMakeVisible (engineLcd);
+    naturalBtn.setTooltip ("Transparent / gentle");
+    focusBtn.setTooltip ("Stronger reduction");
+
+    const char* toggleIds[] = { dehiss, declick, dehum };
+    juce::TextButton* toggles[] = { &hissBtn, &clickBtn, &humBtn };
+    const char* tips[] = { "DE-HISS: removes steady hiss and surface noise",
+                           "DE-CLICK: repairs clicks, pops and crackle",
+                           "DE-HUM: removes 50/60 Hz mains hum (auto-detected)" };
+    for (int i = 0; i < 3; ++i)
+    {
+        toggles[i]->getProperties().set ("kind", "led");
+        toggles[i]->setClickingTogglesState (true);
+        toggles[i]->setTooltip (tips[i]);
+        content.addAndMakeVisible (toggles[i]);
+        toggleAttachments.push_back (std::make_unique<ButtonAttachment> (proc.apvts, toggleIds[i], *toggles[i]));
+    }
 
     // levels
     content.addAndMakeVisible (vuIn);
@@ -243,9 +261,13 @@ void AlphaDnoxEditor::layout()
 
     dnoxKnob.setBounds (32, 120, 258, 258);
     dnoxLcd.setBounds (82, 372, 158, 30);
-    naturalBtn.setBounds (300, 150, 74, 50);
-    focusBtn.setBounds (300, 208, 74, 50);
-    engineLcd.setBounds (300, 316, 74, 26);
+    voiceBtn.setBounds (300, 144, 74, 32);
+    musicBtn.setBounds (300, 179, 74, 32);
+    naturalBtn.setBounds (300, 232, 74, 32);
+    focusBtn.setBounds (300, 267, 74, 32);
+    hissBtn.setBounds (300, 318, 74, 24);
+    clickBtn.setBounds (300, 344, 74, 24);
+    humBtn.setBounds (300, 370, 74, 24);
 
     vuIn.setBounds (408, 124, 226, 104);
     vuOut.setBounds (408, 234, 226, 104);
@@ -325,6 +347,21 @@ void AlphaDnoxEditor::timerCallback()
     const int charIdx = roundToInt (ap.getRawParameterValue (character)->load());
     const int listenIdx = roundToInt (ap.getRawParameterValue (listen)->load());
     const float amountPct = ap.getRawParameterValue (amount)->load();
+    const bool musicMode = ap.getRawParameterValue (source)->load() > 0.5f;
+    if (content.musicMode != musicMode)
+    {
+        content.musicMode = musicMode;
+        content.repaint();
+    }
+    voiceBtn.setToggleState (! musicMode, dontSendNotification);
+    musicBtn.setToggleState (musicMode, dontSendNotification);
+    naturalBtn.setButtonText (musicMode ? "GENTLE" : "NATURAL");
+    focusBtn.setButtonText (musicMode ? "STRONG" : "FOCUS");
+    for (auto* b : { &hissBtn, &clickBtn, &humBtn })
+    {
+        b->setEnabled (musicMode);
+        b->setAlpha (musicMode ? 1.0f : 0.35f);
+    }
 
     broadBtn.setToggleState (modeIdx == 0, dontSendNotification);
     multiBtn.setToggleState (modeIdx == 1, dontSendNotification);
@@ -386,35 +423,28 @@ void AlphaDnoxEditor::timerCallback()
     const auto st = proc.getEngineState();
     ++blink;
     String stateTxt;
-    if (st == AlphaDnoxProcessor::EngineState::loading)
-    {
-        engineLcd.setText ((blink / 8) % 2 ? "LOAD" : "", "8888");
-        engineLcd.setTextColour (colours::violet);
-        stateTxt = "LOADING...";
-    }
+    if (musicMode)
+        stateTxt = "RESTORE DSP";
+    else if (st == AlphaDnoxProcessor::EngineState::loading)
+        stateTxt = (blink / 8) % 2 ? "LOADING..." : "LOADING";
     else if (st == AlphaDnoxProcessor::EngineState::failed)
-    {
-        engineLcd.setText ("ERR", "8888");
-        engineLcd.setTextColour (colours::magenta);
         stateTxt = "ERROR (PASS-THRU)";
-    }
     else
-    {
-        engineLcd.setText (m.neuralActive.load() ? "LIVE" : "READY", "8888");
-        engineLcd.setTextColour (colours::cyan);
-        stateTxt = "ONLINE";
-    }
+        stateTxt = m.neuralActive.load() ? "NEURAL LIVE" : "NEURAL READY";
 
     const double sr = proc.getCurrentSampleRate();
     const double latMs = 1000.0 * proc.getCurrentLatency() / jmax (1.0, sr);
     StringArray lines;
     lines.add ("> ALPHA D-NOX v" + String (JucePlugin_VersionString));
     lines.add ("CORE : " + stateTxt);
-    lines.add ("MODEL: DEEPFILTERNET3");
+    lines.add (musicMode ? "MODE : MUSIC RESTORE" : "MODEL: DEEPFILTERNET3");
     lines.add ("RATE : " + String (sr / 1000.0, 1) + " kHz");
     lines.add ("LAT  : " + String (latMs, 1) + " ms");
-    lines.add ("LSNR : " + String (m.lsnr.load(), 1) + " dB");
-    lines.add (String (modeIdx == 0 ? "BROADBAND" : "MULTIBAND") + "/" + (charIdx == 0 ? "NATURAL" : "FOCUS")
+    if (musicMode)
+        lines.add ("CLICKS " + String (m.clicks.load()) + "  HUM " + String (m.humHz.load()) + "Hz");
+    else
+        lines.add ("LSNR : " + String (m.lsnr.load(), 1) + " dB");
+    lines.add (String (modeIdx == 0 ? "BROADBAND" : "MULTIBAND") + "/" + (charIdx == 0 ? (musicMode ? "GENTLE" : "NATURAL") : (musicMode ? "STRONG" : "FOCUS"))
                + ((blink / 10) % 2 ? "_" : " "));
     terminal.setLines (lines);
 }

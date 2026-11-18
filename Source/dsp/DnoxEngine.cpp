@@ -59,6 +59,10 @@ struct DnoxEngine::Channel
     float lastLsnr = 0.0f;
     bool lastFrameNeural = false;
 
+    MusicRestorer restorer;
+    std::array<float, kNeuralFrame> frameMusic {};
+    bool lastMusic = false;
+
     inline void fifoPush (float v) noexcept
     {
         fifo[(size_t) (wr & fifoMask)] = v;
@@ -137,6 +141,8 @@ void DnoxEngine::reset()
         c->dryPos = 0;
         c->xo.reset();
         c->nnFrames = 0;  // re-run the warm-up (network still holds old audio)
+        c->restorer.reset();
+        c->lastMusic = music;
     }
     stats = {};
     firstBlock = true;
@@ -153,6 +159,11 @@ void DnoxEngine::updateTargets (const EngineParams& p)
     outGainTgt = std::max (0.0f, p.outputGain);
     bypassTgt = p.bypass ? 1.0f : 0.0f;
     focus = p.focus;
+    music = p.music;
+    restoreOpts.dehiss = p.dehiss;
+    restoreOpts.declick = p.declick;
+    restoreOpts.dehum = p.dehum;
+    restoreOpts.strong = p.focus;
 
     float prev = 20.0f;
     for (size_t i = 0; i < 4; ++i)
@@ -178,7 +189,7 @@ void DnoxEngine::updateTargets (const EngineParams& p)
     }
 }
 
-void DnoxEngine::runFrame (Channel& c, NeuralChannel* nn)
+void DnoxEngine::runVoice (Channel& c, NeuralChannel* nn)
 {
     // Pass-through path with exactly the network's latency.
     for (int i = 0; i < kNeuralFrame; ++i)
@@ -225,6 +236,50 @@ void DnoxEngine::runFrame (Channel& c, NeuralChannel* nn)
         }
     }
     c.lastFrameNeural = f >= kWarmupFrames;
+}
+
+void DnoxEngine::runFrame (Channel& c, NeuralChannel* nn)
+{
+    // The MUSIC restorer always runs (cheap) so its noise estimate is ready when needed.
+    c.restorer.setOptions (restoreOpts);
+    c.restorer.processFrame (c.frameIn.data(), c.frameMusic.data());
+
+    if (music)
+    {
+        if (! c.lastMusic)
+        {
+            runVoice (c, nn);  // last voice frame -> crossfade into MUSIC
+            for (int i = 0; i < kNeuralFrame; ++i)
+            {
+                const float w = (float) (i + 1) / (float) kNeuralFrame;
+                c.frameOut[(size_t) i] = lerp (c.frameOut[(size_t) i], c.frameMusic[(size_t) i], w);
+            }
+        }
+        else
+        {
+            // keep the pass-through delay line fed for a clean return to VOICE
+            for (int i = 0; i < kNeuralFrame; ++i)
+            {
+                c.fbDelay[(size_t) c.fbPos] = c.frameIn[(size_t) i];
+                if (++c.fbPos >= kNeuralLatency)
+                    c.fbPos = 0;
+            }
+            c.frameOut = c.frameMusic;
+        }
+        c.nnFrames = 0;  // the network warms up again when VOICE is selected
+        c.lastFrameNeural = false;
+    }
+    else
+    {
+        runVoice (c, nn);
+        if (c.lastMusic)
+            for (int i = 0; i < kNeuralFrame; ++i)
+            {
+                const float w = (float) (i + 1) / (float) kNeuralFrame;
+                c.frameOut[(size_t) i] = lerp (c.frameMusic[(size_t) i], c.frameOut[(size_t) i], w);
+            }
+    }
+    c.lastMusic = music;
 }
 
 void DnoxEngine::process (float* const* io, int numChannels, int numSamples,
@@ -288,6 +343,11 @@ void DnoxEngine::process (float* const* io, int numChannels, int numSamples,
     }
     stats.lsnrDb = lsnr / (float) numChannels;
     stats.neuralActive = active;
+    int clicks = 0;
+    for (int ch = 0; ch < numChannels; ++ch)
+        clicks += chans[(size_t) ch]->restorer.getClicksRepaired();
+    stats.clicksRepaired = clicks;
+    stats.humHz = chans[0]->restorer.getHumFrequency();
 }
 
 void DnoxEngine::processChunk (float* const* io, int numChannels, int n, NeuralSet* neural)

@@ -1,9 +1,10 @@
 # Alpha D-NOX
 
-**Riduttore di rumore neurale per la voce, in formato VST3 per macOS (Apple Silicon + Intel) e Windows x64.**
+**Riduttore di rumore neurale per la voce e restauro di vecchie registrazioni musicali. Formato VST3 (e AU su Mac) per macOS (Apple Silicon + Intel) e Windows x64.**
 Pensato per FL Studio; funziona anche in DaVinci Resolve (Fairlight) e in qualsiasi DAW VST3, oppure AU su Mac.
 
-![Alpha D-NOX](docs/screenshot.png)
+![Alpha D-NOX - Voice](docs/screenshot.png)
+![Alpha D-NOX - Music](docs/screenshot-music.png)
 
 Alpha D-NOX separa la voce dal rumore con una rete neurale ([DeepFilterNet3](https://github.com/Rikorose/DeepFilterNet)),
 come fanno i denoiser "AI" di fascia alta. Rimuove ronzii, fruscii, rumore di stanza, traffico, ventole e condizionatori
@@ -13,14 +14,16 @@ mantenendo la voce naturale. Con una sola manopola, **D-NOX**, scegli quanto rum
 
 | Controllo | Cosa fa |
 |---|---|
+| **SOURCE: VOICE / MUSIC** | *Voice*: rete neurale per voce parlata/cantata. *Music*: restauro per canzoni e registrazioni antiche (vinile, 78 giri, nastro), che **non cancella la musica**. |
+| **RESTORE: HISS / CLICK / HUM** | (solo Music) toglie il fruscio di fondo, ripara click, pop e crackle, rimuove il ronzio a 50/60 Hz (rilevato in automatico). |
 | **D-NOX** | Quantità di riduzione: 0% = nessuna, 100% = massima (il display mostra i dB di riduzione massima). |
-| **NATURAL / FOCUS** | Carattere della rete: *Natural* è trasparente; *Focus* attiva un post-filtro più aggressivo tra le parole. |
+| **NATURAL / FOCUS** (Music: GENTLE / STRONG) | Carattere: *Natural/Gentle* è trasparente; *Focus/Strong* riduce di più. |
 | **BROADBAND / MULTIBAND** | Riduzione uniforme, oppure 5 bande (LOW, LOW-MID, MID, HI-MID, AIR) con crossover regolabili (X1–X4). |
 | **LISTEN: OUTPUT / NOISE** | Ascolta il risultato o solo il rumore che viene rimosso. |
 | **OUTPUT** | Guadagno di uscita (-24 / +12 dB). |
 | **BYPASS** | Esclusione con latenza compensata (nessuno sfasamento nel mix). |
 | VU IN/OUT, NOISE REMOVED, SCOPE | Livelli, quantità di riduzione e attività di voce/rumore in tempo reale. |
-| Preset | 8 preset di fabbrica (clic sul display PRESET o frecce). |
+| Preset | 13 preset di fabbrica: 8 per la voce e 5 per la musica (Vinyl Restore, 78rpm Shellac, Old Tape Hiss, Crackle Only, Hum Remover). |
 
 Dettagli tecnici:
 - motore neurale a 48 kHz con ricampionamento band-limited interno: funziona a ogni sample rate (44.1–192 kHz), in mono o in stereo;
@@ -70,7 +73,9 @@ assenza di dropout a ogni sample rate e riduzione del rumore della rete reale.
 
 ```
 native/dnox_df/     wrapper Rust (C API, a prova di panic) attorno a DeepFilterNet3, modello incorporato
-Source/dsp/         motore C++: ricampionamento, FIFO a latenza costante, crossover LR4 a 5 bande
+Source/dsp/         motore C++: ricampionamento, FIFO a latenza costante, crossover LR4 a 5 bande,
+                    restauro musicale (de-click, de-hum, de-hiss STFT)
+native/vendor/      tract-linalg 0.21.4 con kernel Apple AMX disattivati (stabilità su Apple Silicon)
 Source/ui/          grafica (look & feel, VU, scope, LCD, terminale)
 Source/             processor JUCE, parametri e preset, editor
 tests/              test del motore

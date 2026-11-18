@@ -26,6 +26,7 @@ private:
     public:
         Content();
         void paint (juce::Graphics&) override;
+        bool musicMode = false;
 
     private:
         juce::Image noise;
@@ -51,8 +52,10 @@ private:
     // neural core
     dnox::ui::LabeledKnob dnoxKnob { {}, "big", false };
     dnox::ui::Lcd dnoxLcd { 21.0f };
+    juce::TextButton voiceBtn { "VOICE" }, musicBtn { "MUSIC" };
     juce::TextButton naturalBtn { "NATURAL" }, focusBtn { "FOCUS" };
-    dnox::ui::Lcd engineLcd { 14.0f };
+    juce::TextButton hissBtn { "HISS" }, clickBtn { "CLICK" }, humBtn { "HUM" };
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> toggleAttachments;
 
     // levels
     dnox::ui::VuMeter vuIn { "INPUT" }, vuOut { "OUTPUT" };

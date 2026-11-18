@@ -1,11 +1,11 @@
-# Vendored copy of tract-linalg 0.21.6 (MIT OR Apache-2.0, https://github.com/sonos/tract)
+# Vendored copy of tract-linalg 0.21.4 (MIT OR Apache-2.0, https://github.com/sonos/tract)
 # Alpha D-NOX patch: Apple AMX matrix kernels are disabled (see src/arm64.rs, has_amx).
 # AMX is an undocumented Apple coprocessor ISA: it traps (SIGILL) under virtualisation and
 # is not guaranteed on every Apple chip. Inside a DAW a crash is unacceptable, so the
 # portable NEON kernels are always used instead.
 [package]
 name = "tract-linalg"
-version = "0.21.6"
+version = "0.21.4"
 license = "MIT OR Apache-2.0"
 authors = ["Mathieu Poumeyrol <kali@zoy.org>"]
 description = "Tiny, no-nonsense, self contained, TensorFlow and ONNX inference (Alpha D-NOX patched copy)"
@@ -16,22 +16,19 @@ autotests = false
 autoexamples = false
 
 [dependencies]
-byteorder = "1.4.3"
 derive-new = "0.5.9"
 downcast-rs = "1.2.0"
 dyn-clone = "1.0.4"
-dyn-hash = "0.2"
 lazy_static = "1.4.0"
 log = "0.4.14"
 num-traits = "0.2.14"
 paste = "1.0.5"
-rayon = "1.10"
 scan_fmt = "0.2.6"
-tract-data = { version = "=0.21.6" }
+tract-data = { version = "=0.21.4" }
 
 [build-dependencies]
 cc = "1.0.69"
-half = { version = "2.4", features = ["std", "num-traits"] }
+half = { version = "2.2.1", features = ["std", "num-traits"] }
 liquid = "0.26"
 liquid-core = "0.26"
 smallvec = "1.6.1"

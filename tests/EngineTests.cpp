@@ -244,6 +244,84 @@ static void testNoNetworkPassThrough()
     CHECK (10 * std::log10 (ref / std::max (err, 1e-30)) > 60.0, "pass-through while model is loading is not transparent");
 }
 
+static void testMusicMode()
+{
+    for (int fs : { 44100, 48000, 96000 })
+    {
+        // all restoration off -> must be transparent and aligned with the voice path latency
+        DnoxEngine e;
+        e.prepare (fs, 512, 2);
+        const int L = e.getLatencySamples();
+        EngineParams p;
+        p.amount = 1.0f;
+        p.music = true;
+        p.dehiss = p.declick = p.dehum = false;
+        const auto in = testSignal (fs, 1.5, 4);
+        const auto out = runEngine (e, in, 2, p, nullptr, 512, 9);
+        double err = 0, ref = 0;
+        for (size_t i = (size_t) fs / 2; i + (size_t) L < out.size(); ++i)
+        {
+            const double d = (double) out[i + (size_t) L] - in[i];
+            err += d * d;
+            ref += (double) in[i] * in[i];
+        }
+        const double snr = 10 * std::log10 (ref / std::max (err, 1e-30));
+        std::printf ("  MUSIC transparent fs=%d SNR %.1f dB\n", fs, snr);
+        CHECK (snr > 60.0, "music mode (all off) not transparent at %d: %.1f dB", fs, snr);
+        CHECK (e.getStats().underruns == 0, "music underruns");
+    }
+
+    // hiss on music: noise must go down, music must stay
+    {
+        const int fs = 44100;
+        DnoxEngine e;
+        e.prepare (fs, 256, 1);
+        const int L = e.getLatencySamples();
+        EngineParams p;
+        p.amount = 1.0f;
+        p.music = true;
+        p.dehiss = true;
+        p.declick = true;
+        std::mt19937 rng (3);
+        std::normal_distribution<float> nd (0.0f, 1.0f);
+        const auto clean = testSignal (fs, 6.0, 8);
+        auto noisy = clean;
+        for (auto& v : noisy) v += 0.01f * nd (rng);
+        const auto out = runEngine (e, noisy, 1, p, nullptr, 256, 4);
+        auto snrOf = [&] (const std::vector<float>& y, int lat) {
+            double err = 0, ref = 0;
+            for (size_t i = (size_t) fs * 3; i + (size_t) lat < y.size(); ++i)
+            {
+                const double d = (double) y[i + (size_t) lat] - clean[i];
+                err += d * d;
+                ref += (double) clean[i] * clean[i];
+            }
+            return 10 * std::log10 (ref / std::max (err, 1e-30));
+        };
+        const double before = snrOf (noisy, 0), after = snrOf (out, L);
+        std::printf ("  MUSIC de-hiss @44.1k: SNR %.1f dB -> %.1f dB\n", before, after);
+        CHECK (after > before + 5.0, "de-hiss improvement too small (%.1f -> %.1f)", before, after);
+    }
+
+    // switching VOICE <-> MUSIC while running: no under-runs, no NaN
+    {
+        DnoxEngine e;
+        e.prepare (48000, 128, 2);
+        auto set = makeMockSet (1.0f);
+        const auto in = testSignal (48000, 0.2, 1);
+        bool bad = false;
+        for (int round = 0; round < 12; ++round)
+        {
+            EngineParams p;
+            p.music = (round % 2) == 1;
+            const auto out = runEngine (e, in, 2, p, set.get(), 128, (unsigned) round);
+            for (float v : out) bad = bad || ! std::isfinite (v);
+        }
+        CHECK (! bad, "non-finite output while switching modes");
+        CHECK (e.getStats().underruns == 0, "underruns while switching modes");
+    }
+}
+
 #ifdef DNOX_TEST_REAL_DF
 struct RealNeural : NeuralChannel
 {
@@ -379,6 +457,8 @@ int main()
     testNoiseOnlyAndBypass();
     std::printf ("[mock] pass-through while loading\n");
     testNoNetworkPassThrough();
+    std::printf ("[music] restoration mode\n");
+    testMusicMode();
 #ifdef DNOX_TEST_REAL_DF
     std::printf ("[real] DeepFilterNet3\n");
     testRealNetwork();
