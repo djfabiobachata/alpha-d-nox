@@ -370,6 +370,7 @@ static void testRealNetwork()
 
 int main()
 {
+    std::setvbuf (stdout, nullptr, _IONBF, 0);
     std::printf ("[mock] alignment / latency / block sizes\n");
     testMockAlignment();
     std::printf ("[mock] amount law (broadband + multiband)\n");

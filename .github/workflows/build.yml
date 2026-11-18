@@ -64,7 +64,20 @@ jobs:
       - name: Engine + neural core tests
         shell: bash
         run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then ./build/dnox_engine_tests; else ./build/Release/dnox_engine_tests.exe; fi
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            uname -m; sysctl -n machdep.cpu.brand_string || true
+            sysctl hw.optional | grep -E "arm|neon|fp16|FEAT" | head -40 || true
+            lipo -info build/dnox_engine_tests
+            if ! ./build/dnox_engine_tests; then
+              echo "=== crash, backtrace ==="
+              lldb --batch -o run -o "bt 25" -o "disassemble -p -c 6" -o "register read" ./build/dnox_engine_tests || true
+              echo "=== x86_64 slice under Rosetta ==="
+              arch -x86_64 ./build/dnox_engine_tests || true
+              exit 1
+            fi
+          else
+            ./build/Release/dnox_engine_tests.exe
+          fi
 
       - name: Ad-hoc code signature (macOS)
         if: runner.os == 'macOS'
