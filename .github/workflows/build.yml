@@ -47,7 +47,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             build/cargo
-          key: ${{ runner.os }}-dnox-${{ hashFiles('native/dnox_df/Cargo.lock', 'native/dnox_df/Cargo.toml', 'CMakeLists.txt') }}
+          key: ${{ runner.os }}-dnox-${{ hashFiles('native/dnox_df/Cargo.lock', 'native/dnox_df/Cargo.toml', 'native/vendor/tract-linalg/src/arm64.rs', 'CMakeLists.txt') }}
           restore-keys: ${{ runner.os }}-dnox-
 
       - name: Configure (macOS)

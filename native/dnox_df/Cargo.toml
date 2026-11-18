@@ -20,6 +20,16 @@ deep_filter = { git = "https://github.com/Rikorose/DeepFilterNet", rev = "7b14b8
   "default-model",
 ] }
 ndarray = "^0.15"
+# tract pinned to 0.21.6 (last 0.21 release on ndarray 0.15); tract-linalg is a patched
+# copy with Apple AMX kernels disabled (see native/vendor/tract-linalg/Cargo.toml).
+tract-core = "=0.21.6"
+tract-onnx = "=0.21.6"
+tract-pulse = "=0.21.6"
+tract-hir = "=0.21.6"
+tract-linalg = "=0.21.6"
+
+[patch.crates-io]
+tract-linalg = { path = "../vendor/tract-linalg" }
 
 [profile.release]
 opt-level = 3
