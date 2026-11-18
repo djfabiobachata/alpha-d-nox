@@ -1,18 +1,23 @@
 ALPHA D-NOX - Neural Voice Denoiser (VST3)
 ==========================================
 
-INSTALLAZIONE - macOS (Apple Silicon e Intel)
-  1. Copia "Alpha D-NOX.vst3" in:  ~/Library/Audio/Plug-Ins/VST3
-     (oppure fai clic destro su "install-macos.command" > Apri)
-  2. Il plugin non e' firmato con un certificato Apple Developer: se macOS lo blocca,
-     apri il Terminale e incolla:
-        xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"Alpha D-NOX.vst3"
-  3. FL Studio > Options > Manage plugins > Find more plugins.
+INSTALLAZIONE - macOS (Apple Silicon e Intel) - VST3 + Audio Unit
+  1. Clic destro su "install-macos.command" > Apri (inserisci la password del Mac).
+     Installa in /Library/Audio/Plug-Ins/VST3 e /Library/Audio/Plug-Ins/Components,
+     le cartelle che leggono FL Studio, DaVinci Resolve, Logic, Ableton...
+  2. A mano: copia "Alpha D-NOX.vst3" in /Library/Audio/Plug-Ins/VST3 e
+     "Alpha D-NOX.component" in /Library/Audio/Plug-Ins/Components, poi nel Terminale:
+        sudo xattr -dr com.apple.quarantine /Library/Audio/Plug-Ins/VST3/"Alpha D-NOX.vst3" /Library/Audio/Plug-Ins/Components/"Alpha D-NOX.component"
+  3. FL Studio: Options > Manage plugins > Find more plugins.
+     DaVinci Resolve: riavvia, poi pagina Fairlight > Effects > Audio FX (VST3 o AU).
+     Se non compare: DaVinci Resolve > Preferences > System > Audio Plugins, controlla che
+     il plugin sia abilitato / aggiungi la cartella, poi riavvia Resolve.
 
 INSTALLAZIONE - Windows (64 bit)
   1. Copia la cartella "Alpha D-NOX.vst3" in:  C:\Program Files\Common Files\VST3
      (oppure clic destro su "install-windows.bat" > Esegui come amministratore)
   2. FL Studio > Options > Manage plugins > Find more plugins.
+     DaVinci Resolve: riavvia, poi Fairlight > Effects > Audio FX.
 
 USO RAPIDO
   D-NOX ............ quanto rumore togliere (0% = niente, 100% = massimo).

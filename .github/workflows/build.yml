@@ -69,10 +69,21 @@ jobs:
       - name: Ad-hoc code signature (macOS)
         if: runner.os == 'macOS'
         run: |
-          P="build/AlphaDNOX_artefacts/Release/VST3/Alpha D-NOX.vst3"
-          codesign --force --deep --sign - "$P"
-          codesign --verify --verbose "$P"
-          lipo -info "$P/Contents/MacOS/Alpha D-NOX"
+          for P in "build/AlphaDNOX_artefacts/Release/VST3/Alpha D-NOX.vst3" "build/AlphaDNOX_artefacts/Release/AU/Alpha D-NOX.component"; do
+            codesign --force --deep --sign - "$P"
+            codesign --verify --verbose "$P"
+            lipo -info "$P/Contents/MacOS/Alpha D-NOX"
+          done
+
+      - name: Audio Unit validation (auval)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/AlphaDNOX_artefacts/Release/AU/Alpha D-NOX.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 3
+          auval -a | grep -i "Alfa" || true
+          auval -strict -v aufx Dnox Alfa
 
       - name: pluginval
         shell: bash
@@ -96,6 +107,7 @@ jobs:
           cp -R "build/AlphaDNOX_artefacts/Release/VST3/Alpha D-NOX.vst3" dist/pkg/
           cp docs/LEGGIMI.txt dist/pkg/
           if [ "$RUNNER_OS" = "macOS" ]; then
+            cp -R "build/AlphaDNOX_artefacts/Release/AU/Alpha D-NOX.component" dist/pkg/
             cp scripts/install-macos.command dist/pkg/
             chmod +x "dist/pkg/install-macos.command"
             (cd dist/pkg && ditto -c -k --sequesterRsrc --keepParent . "../${{ matrix.artifact }}.zip")
@@ -145,7 +157,7 @@ jobs:
           body: |
             **Alpha D-NOX** - neural voice denoiser (VST3) for macOS (Apple Silicon + Intel) and Windows x64.
 
-            - `Alpha-D-NOX-macOS.zip`: copy `Alpha D-NOX.vst3` to `~/Library/Audio/Plug-Ins/VST3` (or run `install-macos.command`).
+            - `Alpha-D-NOX-macOS.zip`: run `install-macos.command` (right click > Open). It installs VST3 + Audio Unit in `/Library/Audio/Plug-Ins` (FL Studio, DaVinci Resolve, Logic...).
             - `Alpha-D-NOX-Windows.zip`: copy the `Alpha D-NOX.vst3` folder to `C:\Program Files\Common Files\VST3` (or run `install-windows.bat` as administrator).
 
-            Then rescan plugins in FL Studio (Options > Manage plugins > Find more plugins).
+            Then rescan plugins: FL Studio (Options > Manage plugins > Find more plugins), DaVinci Resolve (restart; Preferences > System > Audio Plugins).

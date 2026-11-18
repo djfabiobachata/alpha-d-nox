@@ -1,7 +1,7 @@
 # Alpha D-NOX
 
 **Riduttore di rumore neurale per la voce, in formato VST3 per macOS (Apple Silicon + Intel) e Windows x64.**
-Pensato per FL Studio (funziona in qualsiasi DAW VST3).
+Pensato per FL Studio; funziona anche in DaVinci Resolve (Fairlight) e in qualsiasi DAW VST3, oppure AU su Mac.
 
 ![Alpha D-NOX](docs/screenshot.png)
 
@@ -34,13 +34,13 @@ Dettagli tecnici:
 
 Scarica lo zip per il tuo sistema dalla pagina **[Releases](../../releases)** (oppure, per l'ultima build, da **Actions → ultima esecuzione → Artifacts**).
 
-**macOS**
-1. Copia `Alpha D-NOX.vst3` in `~/Library/Audio/Plug-Ins/VST3`. In alternativa, fai clic destro su `install-macos.command` e scegli **Apri**.
-2. Il plugin non è firmato con un certificato Apple Developer. Se macOS lo blocca, lancia questo comando nel Terminale:
+**macOS** (VST3 + Audio Unit)
+1. Fai clic destro su `install-macos.command`, scegli **Apri** e inserisci la password del Mac. Lo script installa il plugin in `/Library/Audio/Plug-Ins/VST3` e `/Library/Audio/Plug-Ins/Components`, le cartelle lette da FL Studio, DaVinci Resolve, Logic e Ableton.
+2. In alternativa, a mano: copia `Alpha D-NOX.vst3` in `/Library/Audio/Plug-Ins/VST3` e `Alpha D-NOX.component` in `/Library/Audio/Plug-Ins/Components`, poi lancia nel Terminale:
    ```
-   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"Alpha D-NOX.vst3"
+   sudo xattr -dr com.apple.quarantine /Library/Audio/Plug-Ins/VST3/"Alpha D-NOX.vst3" /Library/Audio/Plug-Ins/Components/"Alpha D-NOX.component"
    ```
-3. In FL Studio: *Options → Manage plugins → Find more plugins*.
+3. **FL Studio**: *Options → Manage plugins → Find more plugins*. **DaVinci Resolve**: riavvialo; il plugin è nella pagina *Fairlight → Effects → Audio FX*. Se non compare, controlla *Preferences → System → Audio Plugins*.
 
 **Windows**
 1. Copia la cartella `Alpha D-NOX.vst3` in `C:\Program Files\Common Files\VST3`. In alternativa, fai clic destro su `install-windows.bat` e scegli **Esegui come amministratore**.

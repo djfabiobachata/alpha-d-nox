@@ -11,7 +11,11 @@ set (CMAKE_CXX_STANDARD_REQUIRED ON)
 option (DNOX_STUB_NEURAL "Developer build: replace the neural core with a stub (no Rust needed)" OFF)
 option (DNOX_BUILD_TESTS "Build the engine test program" ON)
 set (DNOX_JUCE_DIR "" CACHE PATH "Path to a local JUCE checkout (otherwise JUCE is downloaded)")
-set (DNOX_FORMATS "VST3" CACHE STRING "Plugin formats to build")
+if (APPLE)
+    set (DNOX_FORMATS "VST3;AU" CACHE STRING "Plugin formats to build")
+else ()
+    set (DNOX_FORMATS "VST3" CACHE STRING "Plugin formats to build")
+endif ()
 
 # ---------------------------------------------------------------------------- JUCE
 if (DNOX_JUCE_DIR)

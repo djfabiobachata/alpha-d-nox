@@ -1,23 +1,39 @@
 #!/bin/bash
-# Alpha D-NOX - installer for macOS (VST3)
-# Copies the plugin to ~/Library/Audio/Plug-Ins/VST3 and removes the download quarantine.
-set -e
+# Alpha D-NOX - installer for macOS (VST3 + Audio Unit)
+# Installs system-wide in /Library/Audio/Plug-Ins (seen by FL Studio, DaVinci Resolve,
+# Logic, Ableton...), removes the download quarantine and re-signs ad-hoc.
 DIR="$(cd "$(dirname "$0")" && pwd)"
-SRC="$DIR/Alpha D-NOX.vst3"
-DEST="$HOME/Library/Audio/Plug-Ins/VST3"
-
-if [ ! -d "$SRC" ]; then
-  echo "Non trovo 'Alpha D-NOX.vst3' accanto a questo script."
-  exit 1
-fi
-
-mkdir -p "$DEST"
-rm -rf "$DEST/Alpha D-NOX.vst3"
-cp -R "$SRC" "$DEST/"
-xattr -dr com.apple.quarantine "$DEST/Alpha D-NOX.vst3" 2>/dev/null || true
-codesign --force --deep --sign - "$DEST/Alpha D-NOX.vst3" >/dev/null 2>&1 || true
 
 echo ""
-echo "Alpha D-NOX installato in: $DEST"
-echo "Apri FL Studio > Options > Manage plugins > Find more plugins."
+echo "=== Alpha D-NOX - installazione ==="
+echo "Ti verra' chiesta la password del Mac (serve per scrivere in /Library)."
+echo ""
+
+install_one () {
+  local SRC="$1" DEST="$2"
+  if [ -d "$SRC" ]; then
+    sudo mkdir -p "$DEST"
+    sudo rm -rf "$DEST/$(basename "$SRC")"
+    sudo cp -R "$SRC" "$DEST/"
+    sudo xattr -dr com.apple.quarantine "$DEST/$(basename "$SRC")" 2>/dev/null
+    sudo codesign --force --deep --sign - "$DEST/$(basename "$SRC")" >/dev/null 2>&1
+    echo "  OK  $DEST/$(basename "$SRC")"
+  fi
+}
+
+install_one "$DIR/Alpha D-NOX.vst3"      "/Library/Audio/Plug-Ins/VST3"
+install_one "$DIR/Alpha D-NOX.component" "/Library/Audio/Plug-Ins/Components"
+
+# remove old per-user copies to avoid duplicates
+rm -rf "$HOME/Library/Audio/Plug-Ins/VST3/Alpha D-NOX.vst3" "$HOME/Library/Audio/Plug-Ins/Components/Alpha D-NOX.component" 2>/dev/null
+
+# refresh the Audio Unit cache
+killall -9 AudioComponentRegistrar >/dev/null 2>&1
+
+echo ""
+echo "Fatto. Riavvia la DAW:"
+echo "  - FL Studio: Options > Manage plugins > Find more plugins"
+echo "  - DaVinci Resolve: riavvia; trovi Alpha D-NOX in Fairlight > Effects > Audio FX"
+echo ""
+read -n 1 -s -r -p "Premi un tasto per chiudere..."
 echo ""
