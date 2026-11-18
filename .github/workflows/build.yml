@@ -19,7 +19,7 @@ jobs:
       matrix:
         include:
           - name: macOS (Universal)
-            os: macos-15-intel
+            os: macos-15
             artifact: Alpha-D-NOX-macOS
           - name: Windows (x64)
             os: windows-2022
