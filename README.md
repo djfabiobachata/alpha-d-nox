@@ -1,5 +1,7 @@
 # Alpha D-NOX
 
+🇮🇹 Italiano | [🇬🇧 English](README.en.md)
+
 **Riduttore di rumore neurale per la voce e restauro di vecchie registrazioni musicali. Formato VST3 (e AU su Mac) per macOS (Apple Silicon + Intel) e Windows x64.**
 Pensato per FL Studio; funziona anche in DaVinci Resolve (Fairlight) e in qualsiasi DAW VST3, oppure AU su Mac.
 
@@ -9,6 +11,8 @@ Pensato per FL Studio; funziona anche in DaVinci Resolve (Fairlight) e in qualsi
 Alpha D-NOX separa la voce dal rumore con una rete neurale ([DeepFilterNet3](https://github.com/Rikorose/DeepFilterNet)),
 come fanno i denoiser "AI" di fascia alta. Rimuove ronzii, fruscii, rumore di stanza, traffico, ventole e condizionatori
 mantenendo la voce naturale. Con una sola manopola, **D-NOX**, scegli quanto rumore togliere.
+
+La modalità **MUSIC** è pensata per canzoni e registrazioni vecchie (vinile, 78 giri, nastro): toglie fruscio, click e ronzio **senza cancellare la musica**.
 
 ## Funzioni
 
@@ -29,7 +33,7 @@ Dettagli tecnici:
 - motore neurale a 48 kHz con ricampionamento band-limited interno: funziona a ogni sample rate (44.1–192 kHz), in mono o in stereo;
 - latenza fissa di circa 40 ms, riportata all'host: FL Studio la compensa automaticamente;
 - la riduzione è applicata con allineamento al campione, quindi a D-NOX parziale non ci sono effetti di filtro a pettine;
-- uso CPU di circa l'8–14% di un core per canale; in FL Studio consigliato un buffer audio di almeno 256 campioni;
+- uso CPU (modalità Voice) di circa il 4–8% di un core per canale; consigliato un buffer audio di almeno 256 campioni;
 - il modello è incorporato nel plugin: nessun file esterno, nessuna connessione internet;
 - se il motore neurale avesse un problema, il plugin passa il segnale pulito invece di bloccare la DAW.
 
@@ -53,7 +57,7 @@ Per eliminare del tutto l'avviso serve firmare e notarizzare il plugin con un ac
 
 ## Compilare dai sorgenti
 
-I binari vengono compilati automaticamente da GitHub Actions (`.github/workflows/build.yml`) a ogni push. Per creare una nuova release basta un tag `vX.Y.Z`.
+I binari vengono compilati automaticamente da GitHub Actions (`.github/workflows/build.yml`) a ogni push su `main`. La release `vX.Y.Z` viene creata o aggiornata in automatico con la versione indicata in `CMakeLists.txt`.
 
 Per compilare in locale servono CMake ≥ 3.22, un compilatore C++17 (Xcode o Visual Studio 2022) e Rust (`rustup`):
 
@@ -68,8 +72,8 @@ cmake -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release
 ```
 
-Il plugin si trova in `build/AlphaDNOX_artefacts/Release/VST3/`. Il programma `dnox_engine_tests` verifica latenza, allineamento,
-assenza di dropout a ogni sample rate e riduzione del rumore della rete reale.
+Il plugin si trova in `build/AlphaDNOX_artefacts/Release/VST3/` (e `AU/` su Mac). Il programma `dnox_engine_tests` verifica latenza, allineamento,
+assenza di dropout a ogni sample rate, il percorso di restauro musicale e la riduzione del rumore della rete reale.
 
 ### Struttura
 
@@ -88,5 +92,6 @@ tests/              test del motore
 - Codice di Alpha D-NOX: © Alpha Audio.
 - [JUCE 8](https://juce.com) è distribuito con licenza AGPLv3 o commerciale. Per uso personale non c'è problema. Se intendi **vendere o distribuire** il plugin a codice chiuso, ti serve una licenza JUCE adeguata (per piccoli fatturati è gratuita: verifica le condizioni su juce.com).
 - DeepFilterNet (codice e modello): MIT / Apache-2.0, © Hendrik Schröter.
+- tract: MIT / Apache-2.0, © Sonos.
 - Font: Black Ops One, Rajdhani, Share Tech Mono — SIL Open Font License (vedi `assets/fonts/`).
 - VST è un marchio di Steinberg Media Technologies GmbH.

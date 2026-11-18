@@ -1,5 +1,6 @@
-ALPHA D-NOX - Neural Voice Denoiser (VST3)
-==========================================
+ALPHA D-NOX - Neural Voice Denoiser & Music Restorer (VST3 / AU)
+================================================================
+(English: README_EN.txt)
 
 INSTALLAZIONE - macOS (Apple Silicon e Intel) - VST3 + Audio Unit
   Il plugin non e' firmato con un certificato Apple a pagamento: macOS mostra
@@ -28,6 +29,7 @@ USO RAPIDO
   HISS/CLICK/HUM ... (MUSIC) fruscio, click e crackle, ronzio 50/60 Hz.
   D-NOX ............ quanto rumore togliere (0% = niente, 100% = massimo).
   NATURAL / FOCUS .. carattere: NATURAL e' trasparente, FOCUS pulisce di piu' tra le parole.
+                     (In modalita' MUSIC: GENTLE / STRONG.)
   BROADBAND ........ riduzione uguale su tutto lo spettro.
   MULTIBAND ........ 5 bande (LOW, LOW-MID, MID, HI-MID, AIR): ogni manopola dice quanta
                      parte del D-NOX applicare in quella banda. X1..X4 = frequenze di incrocio.
@@ -37,6 +39,6 @@ USO RAPIDO
   Doppio clic su una manopola = valore di default. Clic sul display PRESET = lista preset.
 
 NOTE
-  - Latenza ~40 ms, compensata automaticamente da FL Studio.
+  - Latenza ~40 ms, compensata automaticamente dalla DAW.
   - Funziona a qualsiasi sample rate (44.1 - 192 kHz), mono o stereo.
-  - Pensato per la voce parlata e cantata.
+  - La modalita' VOICE e' pensata per la voce parlata e cantata; per brani interi usa MUSIC.

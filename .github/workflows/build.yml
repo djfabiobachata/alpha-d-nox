@@ -118,7 +118,7 @@ jobs:
         run: |
           mkdir -p "dist/Alpha D-NOX"
           cp -R "build/AlphaDNOX_artefacts/Release/VST3/Alpha D-NOX.vst3" "dist/Alpha D-NOX/"
-          cp docs/LEGGIMI.txt "dist/Alpha D-NOX/"
+          cp docs/LEGGIMI.txt docs/README_EN.txt "dist/Alpha D-NOX/"
           if [ "$RUNNER_OS" = "macOS" ]; then
             cp -R "build/AlphaDNOX_artefacts/Release/AU/Alpha D-NOX.component" "dist/Alpha D-NOX/"
             cp scripts/install-macos.command "dist/Alpha D-NOX/"
@@ -168,9 +168,16 @@ jobs:
           make_latest: true
           overwrite_files: true
           body: |
-            **Alpha D-NOX** - neural voice denoiser (VST3) for macOS (Apple Silicon + Intel) and Windows x64.
+            **Alpha D-NOX** - neural voice denoiser & music restorer (VST3, + AU on Mac) for macOS (Apple Silicon + Intel) and Windows x64.
 
-            - `Alpha-D-NOX-macOS.zip`: run `install-macos.command` (right click > Open). It installs VST3 + Audio Unit in `/Library/Audio/Plug-Ins` (FL Studio, DaVinci Resolve, Logic...).
-            - `Alpha-D-NOX-Windows.zip`: copy the `Alpha D-NOX.vst3` folder to `C:\Program Files\Common Files\VST3` (or run `install-windows.bat` as administrator).
+            🇮🇹 **Installazione**
+            - **macOS** (`Alpha-D-NOX-macOS.zip`): macOS mostra "Apple non può verificare…": clicca **Fine**. Apri il Terminale, scrivi `xattr -cr ` e trascina la cartella `Alpha D-NOX`, Invio. Poi doppio clic su `install-macos.command` (password del Mac). Se serve: Impostazioni di Sistema → Privacy e sicurezza → **Apri comunque**.
+            - **Windows** (`Alpha-D-NOX-Windows.zip`): copia `Alpha D-NOX.vst3` in `C:\Program Files\Common Files\VST3` (oppure `install-windows.bat` come amministratore).
+            - Poi riscansiona i plugin: FL Studio (Options → Manage plugins → Find more plugins), DaVinci Resolve (riavvia; Fairlight → Effects → Audio FX).
 
-            Then rescan plugins: FL Studio (Options > Manage plugins > Find more plugins), DaVinci Resolve (restart; Preferences > System > Audio Plugins).
+            🇬🇧 **Installation**
+            - **macOS** (`Alpha-D-NOX-macOS.zip`): macOS shows "Apple could not verify…": click **Done**. Open Terminal, type `xattr -cr ` and drag in the `Alpha D-NOX` folder, press Return. Then double-click `install-macos.command` (Mac password). If needed: System Settings → Privacy & Security → **Open Anyway**.
+            - **Windows** (`Alpha-D-NOX-Windows.zip`): copy `Alpha D-NOX.vst3` to `C:\Program Files\Common Files\VST3` (or run `install-windows.bat` as administrator).
+            - Then rescan plugins: FL Studio (Options → Manage plugins → Find more plugins), DaVinci Resolve (restart; Fairlight → Effects → Audio FX).
+
+            Full guide: `LEGGIMI.txt` (IT) / `README_EN.txt` (EN) inside the zip.
