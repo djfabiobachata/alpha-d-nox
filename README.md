@@ -38,12 +38,14 @@ Dettagli tecnici:
 Scarica lo zip per il tuo sistema dalla pagina **[Releases](../../releases)** (oppure, per l'ultima build, da **Actions → ultima esecuzione → Artifacts**).
 
 **macOS** (VST3 + Audio Unit)
-1. Fai clic destro su `install-macos.command`, scegli **Apri** e inserisci la password del Mac. Lo script installa il plugin in `/Library/Audio/Plug-Ins/VST3` e `/Library/Audio/Plug-Ins/Components`, le cartelle lette da FL Studio, DaVinci Resolve, Logic e Ableton.
-2. In alternativa, a mano: copia `Alpha D-NOX.vst3` in `/Library/Audio/Plug-Ins/VST3` e `Alpha D-NOX.component` in `/Library/Audio/Plug-Ins/Components`, poi lancia nel Terminale:
-   ```
-   sudo xattr -dr com.apple.quarantine /Library/Audio/Plug-Ins/VST3/"Alpha D-NOX.vst3" /Library/Audio/Plug-Ins/Components/"Alpha D-NOX.component"
-   ```
-3. **FL Studio**: *Options → Manage plugins → Find more plugins*. **DaVinci Resolve**: riavvialo; il plugin è nella pagina *Fairlight → Effects → Audio FX*. Se non compare, controlla *Preferences → System → Audio Plugins*.
+
+Il plugin non è firmato con un certificato Apple Developer, quindi macOS mostra *"Apple non può verificare…"* con il pulsante *Sposta nel Cestino*. Clicca **Fine** e poi:
+1. Apri il Terminale, scrivi `xattr -cr ` (con uno spazio finale), trascina nella finestra la cartella `Alpha D-NOX` estratta dallo zip e premi Invio.
+2. Fai doppio clic su `install-macos.command` e inserisci la password del Mac. Lo script installa in `/Library/Audio/Plug-Ins/VST3` e `/Library/Audio/Plug-Ins/Components`.
+3. Se l'avviso compare ancora, vai in *Impostazioni di Sistema → Privacy e sicurezza* e clicca **Apri comunque**.
+4. **FL Studio**: *Options → Manage plugins → Find more plugins*. **DaVinci Resolve**: riavvialo; il plugin è in *Fairlight → Effects → Audio FX*. Se non compare, controlla *Preferences → System → Audio Plugins*.
+
+Per eliminare del tutto l'avviso serve firmare e notarizzare il plugin con un account Apple Developer (99 $/anno). La pipeline può essere estesa per farlo in automatico.
 
 **Windows**
 1. Copia la cartella `Alpha D-NOX.vst3` in `C:\Program Files\Common Files\VST3`. In alternativa, fai clic destro su `install-windows.bat` e scegli **Esegui come amministratore**.

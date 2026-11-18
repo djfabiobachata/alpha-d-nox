@@ -116,17 +116,17 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          mkdir -p dist/pkg
-          cp -R "build/AlphaDNOX_artefacts/Release/VST3/Alpha D-NOX.vst3" dist/pkg/
-          cp docs/LEGGIMI.txt dist/pkg/
+          mkdir -p "dist/Alpha D-NOX"
+          cp -R "build/AlphaDNOX_artefacts/Release/VST3/Alpha D-NOX.vst3" "dist/Alpha D-NOX/"
+          cp docs/LEGGIMI.txt "dist/Alpha D-NOX/"
           if [ "$RUNNER_OS" = "macOS" ]; then
-            cp -R "build/AlphaDNOX_artefacts/Release/AU/Alpha D-NOX.component" dist/pkg/
-            cp scripts/install-macos.command dist/pkg/
-            chmod +x "dist/pkg/install-macos.command"
-            (cd dist/pkg && ditto -c -k --sequesterRsrc --keepParent . "../${{ matrix.artifact }}.zip")
+            cp -R "build/AlphaDNOX_artefacts/Release/AU/Alpha D-NOX.component" "dist/Alpha D-NOX/"
+            cp scripts/install-macos.command "dist/Alpha D-NOX/"
+            chmod +x ""dist/Alpha D-NOX/"install-macos.command"
+            (cd dist && ditto -c -k --sequesterRsrc --keepParent "Alpha D-NOX" "${{ matrix.artifact }}.zip")
           else
-            cp scripts/install-windows.bat dist/pkg/
-            (cd dist/pkg && 7z a -tzip "../${{ matrix.artifact }}.zip" . > /dev/null)
+            cp scripts/install-windows.bat "dist/Alpha D-NOX/"
+            (cd dist && 7z a -tzip "${{ matrix.artifact }}.zip" "Alpha D-NOX" > /dev/null)
           fi
           ls -la dist
 
