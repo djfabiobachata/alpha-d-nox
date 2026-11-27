@@ -56,6 +56,17 @@ Removing the warning completely requires signing and notarizing the plugin with 
 1. Copy the `Alpha D-NOX.vst3` folder to `C:\Program Files\Common Files\VST3`. Alternatively, right-click `install-windows.bat` and choose **Run as administrator**.
 2. In FL Studio: *Options → Manage plugins → Find more plugins*.
 
+## Command line, video and Claude Code
+
+Besides the plugin there is **`dnox`**, the command line version with the same engine (`Alpha-D-NOX-CLI-*` zip in the releases). The zip also includes `dnox_video.py`, which cleans the audio of videos through ffmpeg without re-encoding the picture, and a **Claude Code skill**, so in an editing workflow you can just ask Claude "remove the background noise from this video".
+
+```bash
+dnox input.wav output.wav --preset "Podcast Clean"
+python3 dnox_video.py interview.mp4 interview_clean.mp4 --source voice --amount 80
+```
+
+Full guide: [docs/INTEGRATION.md](docs/INTEGRATION.md#english).
+
 ## Building from source
 
 The binaries are built automatically by GitHub Actions (`.github/workflows/build.yml`) on every push to `main`. The `vX.Y.Z` release is created or updated automatically from the version in `CMakeLists.txt`.

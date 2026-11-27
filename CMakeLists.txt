@@ -3,7 +3,7 @@ cmake_minimum_required (VERSION 3.22)
 set (CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "Minimum macOS version")
 set (CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project (AlphaDNOX VERSION 1.1.0 LANGUAGES C CXX)
+project (AlphaDNOX VERSION 1.2.0 LANGUAGES C CXX)
 
 set (CMAKE_CXX_STANDARD 17)
 set (CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -101,6 +101,15 @@ target_link_libraries (AlphaDNOX
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
+
+# ---------------------------------------------------------------------------- command line tool
+option (DNOX_BUILD_CLI "Build the dnox command line tool" ON)
+if (DNOX_BUILD_CLI)
+    add_executable (dnox tools/cli/main.cpp)
+    target_include_directories (dnox PRIVATE Source tools/cli)
+    target_compile_definitions (dnox PRIVATE DNOX_VERSION="${PROJECT_VERSION}")
+    target_link_libraries (dnox PRIVATE dnox_engine dnox_df)
+endif ()
 
 # ---------------------------------------------------------------------------- tests
 if (DNOX_BUILD_TESTS)

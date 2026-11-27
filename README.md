@@ -55,6 +55,17 @@ Per eliminare del tutto l'avviso serve firmare e notarizzare il plugin con un ac
 1. Copia la cartella `Alpha D-NOX.vst3` in `C:\Program Files\Common Files\VST3`. In alternativa, fai clic destro su `install-windows.bat` e scegli **Esegui come amministratore**.
 2. In FL Studio: *Options → Manage plugins → Find more plugins*.
 
+## Riga di comando, video e Claude Code
+
+Oltre al plugin c'è **`dnox`**, la versione da riga di comando con lo stesso motore (zip `Alpha-D-NOX-CLI-*` nelle release). Lo zip contiene anche `dnox_video.py`, che pulisce l'audio dei video tramite ffmpeg senza ricodificare l'immagine, e una **skill per Claude Code**. Così in un flusso di montaggio basta chiedere a Claude "togli il rumore di fondo da questo video".
+
+```bash
+dnox input.wav output.wav --preset "Podcast Clean"
+python3 dnox_video.py intervista.mp4 intervista_pulita.mp4 --source voice --amount 80
+```
+
+Guida completa: [docs/INTEGRATION.md](docs/INTEGRATION.md).
+
 ## Compilare dai sorgenti
 
 I binari vengono compilati automaticamente da GitHub Actions (`.github/workflows/build.yml`) a ogni push su `main`. La release `vX.Y.Z` viene creata o aggiornata in automatico con la versione indicata in `CMakeLists.txt`.

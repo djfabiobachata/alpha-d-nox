@@ -79,9 +79,18 @@ jobs:
             ./build/Release/dnox_engine_tests.exe
           fi
 
+      - name: Command line tool tests
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then DNOX=build/dnox; PY=python3; else DNOX=build/Release/dnox.exe; PY=python; fi
+          "$DNOX" --version
+          $PY tests/cli_test.py "$DNOX" --real
+
       - name: Ad-hoc code signature (macOS)
         if: runner.os == 'macOS'
         run: |
+          codesign --force --sign - build/dnox
+          lipo -info build/dnox
           for P in "build/AlphaDNOX_artefacts/Release/VST3/Alpha D-NOX.vst3" "build/AlphaDNOX_artefacts/Release/AU/Alpha D-NOX.component"; do
             codesign --force --deep --sign - "$P"
             codesign --verify --verbose "$P"
@@ -130,10 +139,32 @@ jobs:
           fi
           ls -la dist
 
+      - name: Package command line tool
+        shell: bash
+        run: |
+          D="dist-cli/Alpha D-NOX CLI"
+          mkdir -p "$D"
+          if [ "$RUNNER_OS" = "macOS" ]; then cp build/dnox "$D/"; chmod +x "$D/dnox"; else cp build/Release/dnox.exe "$D/"; fi
+          cp tools/dnox_video.py docs/INTEGRATION.md integrations/claude-skill/alpha-dnox/SKILL.md "$D/"
+          cp native/vendor/tract-linalg/LICENSE-MIT "$D/LICENSE-tract-MIT.txt"
+          NAME="${{ matrix.artifact }}"; NAME="${NAME/Alpha-D-NOX-/Alpha-D-NOX-CLI-}"
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            (cd dist-cli && ditto -c -k --keepParent "Alpha D-NOX CLI" "../dist/$NAME.zip")
+          else
+            (cd dist-cli && 7z a -tzip "../dist/$NAME.zip" "Alpha D-NOX CLI" > /dev/null)
+          fi
+          echo "CLI_ZIP=$NAME" >> "$GITHUB_ENV"
+          ls -la dist
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
           path: dist/${{ matrix.artifact }}.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.CLI_ZIP }}
+          path: dist/${{ env.CLI_ZIP }}.zip
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -181,3 +212,5 @@ jobs:
             - Then rescan plugins: FL Studio (Options → Manage plugins → Find more plugins), DaVinci Resolve (restart; Fairlight → Effects → Audio FX).
 
             Full guide: `LEGGIMI.txt` (IT) / `README_EN.txt` (EN) inside the zip.
+
+            🛠 **Command line / video / Claude Code** (`Alpha-D-NOX-CLI-*.zip`): `dnox` + `dnox_video.py` (ffmpeg) + Claude Code skill. See `INTEGRATION.md`.

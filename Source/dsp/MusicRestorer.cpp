@@ -16,8 +16,10 @@ constexpr double kFs = 48000.0;
 // de-click
 constexpr float kClickThreshold = 11.0f;   // x median |2nd difference|
 constexpr int kClickMaxLen = 120;          // 2.5 ms: longer events are real transients
-constexpr int kClickPadBefore = 3;
-constexpr int kClickPadAfter = 6;
+constexpr int kClickPadBefore = 8;
+constexpr int kClickPadAfter = 10;
+constexpr int kIsoWindow = 144;           // 3 ms of context on each side
+constexpr float kIsoRatio = 0.18f;         // context RMS must stay below 18% of the click peak
 
 // de-hiss
 constexpr double kPsdSmooth = 0.80;
@@ -112,6 +114,106 @@ void MusicRestorer::processFrame (const float* in, float* out)
 }
 
 //==============================================================================
+// Rebuilds x[start..end] from the surrounding audio with an autoregressive model
+// (forward prediction from the left, backward prediction from the right, cross-faded).
+// Falls back to Hermite interpolation when there is not enough clean context.
+void MusicRestorer::repairGap (float* x, int n, int start, int end)
+{
+    constexpr int kOrder = 20;
+    constexpr int kCtx = 384;
+    const int gap = end - start + 1;
+    const int leftLen = std::min (kCtx, start);
+    const int rightLen = std::min (kCtx, n - end - 1);
+
+    if (leftLen >= 3 * kOrder && rightLen >= kOrder + 4)
+    {
+        // autocorrelation of the (Hann-windowed) left and right context
+        double r[kOrder + 1] = {};
+        auto accumulate = [&] (const float* seg, int len) {
+            for (int lag = 0; lag <= kOrder; ++lag)
+            {
+                double acc = 0.0;
+                for (int i = lag; i < len; ++i)
+                {
+                    const double w0 = 0.5 - 0.5 * std::cos (kTwoPi * (i + 0.5) / len);
+                    const double w1 = 0.5 - 0.5 * std::cos (kTwoPi * (i - lag + 0.5) / len);
+                    acc += (double) seg[i] * w0 * (double) seg[i - lag] * w1;
+                }
+                r[lag] += acc;
+            }
+        };
+        accumulate (x + start - leftLen, leftLen);
+        accumulate (x + end + 1, rightLen);
+        r[0] *= 1.0 + 1e-6;  // white-noise correction (numerical stability)
+        r[0] += 1e-12;
+
+        // Levinson-Durbin: a[0] = 1, prediction  x[t] = -sum a[i] x[t-i]
+        double a[kOrder + 1] = { 1.0 };
+        double err = r[0];
+        bool ok = err > 0.0;
+        for (int i = 1; i <= kOrder && ok; ++i)
+        {
+            double acc = r[i];
+            for (int j = 1; j < i; ++j)
+                acc += a[j] * r[i - j];
+            const double k = -acc / err;
+            double tmp[kOrder + 1];
+            for (int j = 0; j <= i; ++j)
+                tmp[j] = a[j];
+            for (int j = 1; j < i; ++j)
+                a[j] = tmp[j] + k * tmp[i - j];
+            a[i] = k;
+            err *= (1.0 - k * k);
+            ok = err > 0.0 && std::abs (k) < 1.0;
+        }
+
+        if (ok)
+        {
+            std::vector<double>& fwd = gapFwd;
+            std::vector<double>& bwd = gapBwd;
+            fwd.assign ((size_t) gap, 0.0);
+            bwd.assign ((size_t) gap, 0.0);
+            auto sampleF = [&] (int t) -> double { return t >= start ? fwd[(size_t) (t - start)] : (double) x[t]; };
+            auto sampleB = [&] (int t) -> double { return t <= end ? bwd[(size_t) (t - start)] : (double) x[t]; };
+            for (int t = start; t <= end; ++t)
+            {
+                double pred = 0.0;
+                for (int i = 1; i <= kOrder; ++i)
+                    pred -= a[i] * sampleF (t - i);
+                fwd[(size_t) (t - start)] = pred;
+            }
+            for (int t = end; t >= start; --t)
+            {
+                double pred = 0.0;
+                for (int i = 1; i <= kOrder; ++i)
+                    pred -= a[i] * sampleB (t + i);
+                bwd[(size_t) (t - start)] = pred;
+            }
+            for (int k = 0; k < gap; ++k)
+            {
+                const double w = (double) (k + 1) / (double) (gap + 1);
+                x[start + k] = (float) ((1.0 - w) * fwd[(size_t) k] + w * bwd[(size_t) k]);
+            }
+            return;
+        }
+    }
+
+    // Hermite fallback
+    const float p0 = x[start - 1], p1 = x[end + 1];
+    const float m0 = x[start - 1] - x[start - 2];
+    const float m1 = x[end + 2] - x[end + 1];
+    const int L = gap + 1;
+    for (int k = 1; k < L; ++k)
+    {
+        const float t = (float) k / (float) L;
+        const float t2 = t * t, t3 = t2 * t;
+        const float h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + t;
+        const float h01 = -2 * t3 + 3 * t2, h11 = t3 - t2;
+        x[start - 1 + k] = h00 * p0 + h10 * m0 * (float) L + h01 * p1 + h11 * m1 * (float) L;
+    }
+}
+
+//==============================================================================
 void MusicRestorer::declickFrame (float* frameOut)
 {
     float* x = dcBuf.data();
@@ -129,7 +231,7 @@ void MusicRestorer::declickFrame (float* frameOut)
         std::nth_element (dTmp.begin(), dTmp.begin() + (long) (m / 2), dTmp.begin() + (long) m);
         const float med = std::max (dTmp[m / 2], 1e-6f);
         const float thr = kClickThreshold * med;
-        const float thrLow = 0.35f * thr;
+        const float thrLow = 0.2f * thr;
 
         int i = kFrame;
         while (i < 2 * kFrame)
@@ -143,11 +245,34 @@ void MusicRestorer::declickFrame (float* frameOut)
             int end = i;
             int quiet = 0;
             int j = i + 1;
-            while (j < n - 3 && quiet < 8 && (j - start) <= kClickMaxLen)
+            while (j < n - 3 && quiet < 12 && (j - start) <= kClickMaxLen)
             {
                 if (dAbs[(size_t) j] > thrLow) { end = j; quiet = 0; }
                 else ++quiet;
                 ++j;
+            }
+            // isolation test: a click is a short burst in otherwise "quiet" 2nd-difference
+            // context; drum hits / plucks keep high-frequency energy afterwards.
+            {
+                const int coreEnd = end;
+                float peak = 0.0f;
+                for (int k = i; k <= coreEnd; ++k)
+                    peak = std::max (peak, dAbs[(size_t) k]);
+                auto ctxRms = [&] (int a, int b) {
+                    a = std::max (a, 2);
+                    b = std::min (b, n);
+                    double acc = 0.0;
+                    for (int k = a; k < b; ++k)
+                        acc += (double) dAbs[(size_t) k] * dAbs[(size_t) k];
+                    return b > a ? (float) std::sqrt (acc / (double) (b - a)) : 0.0f;
+                };
+                const float before = ctxRms (start - kIsoWindow, start);
+                const float after = ctxRms (coreEnd + 1 + kClickPadAfter, coreEnd + 1 + kClickPadAfter + kIsoWindow);
+                if (std::max (before, after) > kIsoRatio * peak)
+                {
+                    i = coreEnd + 1;
+                    continue;
+                }
             }
             end += kClickPadAfter;
             start = std::max (start, 2);
@@ -159,19 +284,7 @@ void MusicRestorer::declickFrame (float* frameOut)
                 continue;
             }
 
-            // Hermite interpolation between the intact neighbours
-            const float p0 = x[start - 1], p1 = x[end + 1];
-            const float m0 = x[start - 1] - x[start - 2];
-            const float m1 = x[end + 2] - x[end + 1];
-            const int L = end - start + 2;  // intervals from start-1 to end+1
-            for (int k = 1; k < L; ++k)
-            {
-                const float t = (float) k / (float) L;
-                const float t2 = t * t, t3 = t2 * t;
-                const float h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + t;
-                const float h01 = -2 * t3 + 3 * t2, h11 = t3 - t2;
-                x[start - 1 + k] = h00 * p0 + h10 * m0 * (float) L + h01 * p1 + h11 * m1 * (float) L;
-            }
+            repairGap (x, n, start, end);
             ++clicks;
             // refresh the detector around the repaired region
             for (int k = std::max (2, start); k < std::min (n, end + 3); ++k)

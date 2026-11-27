@@ -7,7 +7,7 @@
 //
 //   1. DE-CLICK  (480 samples lookahead): detects impulsive clicks and crackle on the
 //      2nd-difference signal against a robust (median) local scale, and rebuilds the
-//      damaged samples with Hermite interpolation. Longer events (real transients) are
+//      damaged samples by autoregressive (LPC) interpolation from both sides. Longer events (real transients) are
 //      left untouched.
 //   2. DE-HUM    50 or 60 Hz mains hum + 7 harmonics, very narrow notches; the mains
 //      frequency is detected automatically.
@@ -53,6 +53,7 @@ public:
 
 private:
     void declickFrame (float* frameOut);
+    void repairGap (float* x, int n, int start, int end);
     void dehumFrame (float* x);
     void dehissFrame (const float* in, float* out);
 
@@ -61,6 +62,7 @@ private:
     // --- de-click
     std::array<float, 3 * kFrame> dcBuf {};
     std::vector<float> dAbs, dTmp;
+    std::vector<double> gapFwd, gapBwd;
     int dcFrames = 0;
     int clicks = 0;
 
