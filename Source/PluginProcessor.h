@@ -7,6 +7,7 @@
 
 #include <array>
 #include <atomic>
+#include <functional>
 #include <thread>
 
 class AlphaDnoxProcessor final : public juce::AudioProcessor
@@ -55,7 +56,7 @@ public:
         std::atomic<float> inRms { 0 }, outRms { 0 }, inPeak { 0 }, outPeak { 0 };
         std::atomic<float> removedRms { 0 }, lsnr { 0 };
         std::atomic<bool> neuralActive { false };
-        std::atomic<int> clicks { 0 }, humHz { 50 };
+        std::atomic<int> clicks { 0 }, humHz { 50 }, recoveries { 0 };
     } meters;
 
     /** Activity history for the scope: one entry per kHistoryHop samples. */
@@ -69,6 +70,13 @@ public:
 
 private:
     void startEngineLoader();
+    void maintainEngine();
+
+    struct MaintenanceTimer final : juce::Timer
+    {
+        std::function<void()> onTick;
+        void timerCallback() override { if (onTick) onTick(); }
+    } maintenance;
     void pushHistory (const float* out, const float* removed, int n);
 
     dnox::DnoxEngine engine;

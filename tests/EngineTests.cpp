@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <random>
 #include <string>
 #include <vector>
@@ -244,6 +245,59 @@ static void testNoNetworkPassThrough()
     CHECK (10 * std::log10 (ref / std::max (err, 1e-30)) > 60.0, "pass-through while model is loading is not transparent");
 }
 
+// A network that goes bad (NaN) after some frames, until it is reset.
+struct FlakyNeural : NeuralChannel
+{
+    FlakyNeural() { line.assign (kNeuralLatency, 0.0f); }
+    bool processFrame (const float* in, float* out, float& lsnr) override
+    {
+        if (resetPending) { std::fill (line.begin(), line.end(), 0.0f); poisoned = false; resetPending = false; ++resets; }
+        if (++frames == 300) poisoned = true;  // after 3 s the "network" outputs NaN forever
+        for (int i = 0; i < kNeuralFrame; ++i)
+        {
+            out[i] = poisoned ? std::nanf ("") : line[(size_t) pos];
+            line[(size_t) pos] = in[i];
+            pos = (pos + 1) % kNeuralLatency;
+        }
+        lsnr = 10.0f;
+        return true;
+    }
+    void setCharacter (bool) override {}
+    void requestReset() override { resetPending = true; }
+    std::vector<float> line;
+    int pos = 0, frames = 0, resets = 0;
+    bool poisoned = false, resetPending = false;
+};
+
+static void testSelfHealing()
+{
+    const int fs = 44100;
+    for (bool mb : { false, true })
+    {
+        DnoxEngine e;
+        e.prepare (fs, 512, 2);
+        auto set = std::make_unique<NeuralSet>();
+        for (auto& c : set->channels) c = std::make_unique<FlakyNeural>();
+        EngineParams p;
+        p.amount = 1.0f;
+        p.multiband = mb;
+        auto in = testSignal (fs, 8.0, 2);
+        // the host also sends a burst of garbage at 5 s
+        for (int i = 0; i < 64; ++i) in[(size_t) fs * 5 + (size_t) i] = (i % 2) ? std::numeric_limits<float>::infinity () : std::nanf ("");
+        const auto out = runEngine (e, in, 2, p, set.get(), 512, 77);
+        bool finite = true;
+        for (float v : out) finite = finite && std::isfinite (v);
+        CHECK (finite, "non-finite output with a failing network / NaN input (mb=%d)", (int) mb);
+        // the last second must be audio again (not silence)
+        const double r = rms (out, out.size() - (size_t) fs, out.size());
+        CHECK (r > 0.05, "audio did not come back after a fault (mb=%d, rms %.4f)", (int) mb, r);
+        const auto* f0 = static_cast<FlakyNeural*> (set->channels[0].get());
+        CHECK (f0->resets >= 1, "network reset not requested");
+        std::printf ("  self-healing mb=%d: faults %u, recoveries %u, resets %d, tail rms %.3f\n", (int) mb,
+                     e.getStats().neuralFaults, e.getStats().dspRecoveries, f0->resets, r);
+    }
+}
+
 static void testMusicMode()
 {
     for (int fs : { 44100, 48000, 96000 })
@@ -443,6 +497,73 @@ static void testRealNetwork()
 
     dnox_df_free (a);
     dnox_df_free (b);
+
+    // ---- soak: 8 minutes of hostile material through the full engine (stereo, 44.1k)
+    {
+        std::printf ("  soak test: 8 min of mixed material...\n");
+        auto set = std::make_unique<NeuralSet>();
+        DnoxDf* p0 = dnox_df_create();
+        set->channels[0] = std::make_unique<RealNeural> (dnox_df_clone (p0));
+        set->channels[1] = std::make_unique<RealNeural> (dnox_df_clone (p0));
+        dnox_df_free (p0);
+        DnoxEngine e;
+        const int sfs = 44100;
+        e.prepare (sfs, 512, 2);
+        EngineParams p;
+        p.amount = 0.8f;
+        std::mt19937 r2 (9);
+        std::normal_distribution<float> g (0.0f, 1.0f);
+        const int segs = 16;  // 30 s each
+        bool finite = true, silentLock = false;
+        std::vector<float> L (512), R (512);
+        double t = 0.0;
+        for (int sgi = 0; sgi < segs; ++sgi)
+        {
+            const int kind = sgi % 8;
+            double segIn = 0, segOut = 0;
+            const int blocks = sfs * 30 / 512;
+            for (int b = 0; b < blocks; ++b)
+            {
+                for (int i = 0; i < 512; ++i, t += 1.0 / sfs)
+                {
+                    const double voice = 0.2 * std::sin (2 * 3.14159 * 150 * t) * (0.5 + 0.5 * std::sin (2 * 3.14159 * 3 * t))
+                                         + 0.1 * std::sin (2 * 3.14159 * 900 * t) * (0.5 + 0.5 * std::sin (2 * 3.14159 * 2.3 * t));
+                    float v = 0.0f;
+                    switch (kind)
+                    {
+                        case 0: v = (float) voice + 0.02f * g (r2); break;            // speech-like + noise
+                        case 1: v = 0.0f; break;                                     // digital silence
+                        case 2: v = 2e-6f * g (r2); break;                           // -115 dB noise floor (above DF skip threshold)
+                        case 3: v = (float) (4.0 * voice) + 0.5f * g (r2); break;    // very hot, > 0 dBFS
+                        case 4: v = 0.5f + 0.01f * g (r2); break;                    // DC offset
+                        case 5: v = g (r2); break;                                   // full-scale noise
+                        case 6: v = (float) std::sin (2 * 3.14159 * (50 + 20000 * std::fmod (t, 5.0) / 5.0) * t); break; // sweep
+                        default: v = (float) voice + 0.005f * g (r2); break;
+                    }
+                    L[(size_t) i] = v;
+                    R[(size_t) i] = kind == 4 ? -v : v;
+                    segIn += (double) v * v;
+                }
+                float* ptrs[2] = { L.data(), R.data() };
+                p.focus = (b / 300) % 2 == 1;
+                p.multiband = sgi % 3 == 0;
+                e.process (ptrs, 2, 512, p, set.get());
+                for (int i = 0; i < 512; ++i)
+                {
+                    finite = finite && std::isfinite (L[(size_t) i]) && std::isfinite (R[(size_t) i]);
+                    segOut += (double) L[(size_t) i] * L[(size_t) i];
+                }
+            }
+            if (kind == 0 || kind == 7)
+                silentLock = silentLock || segOut < 1e-3 * segIn;
+            std::printf ("    seg %2d kind %d  in %7.1f dB  out %7.1f dB  faults %u  recoveries %u\n", sgi, kind,
+                         10 * std::log10 (segIn / blocks / 512 + 1e-30), 10 * std::log10 (segOut / blocks / 512 + 1e-30),
+                         e.getStats().neuralFaults, e.getStats().dspRecoveries);
+        }
+        CHECK (finite, "soak: non-finite output");
+        CHECK (! silentLock, "soak: output stuck silent on speech segments");
+        CHECK (e.getStats().underruns == 0, "soak: underruns");
+    }
 }
 #endif
 
@@ -459,6 +580,8 @@ int main()
     testNoNetworkPassThrough();
     std::printf ("[music] restoration mode\n");
     testMusicMode();
+    std::printf ("[mock] self-healing (NaN network / NaN input)\n");
+    testSelfHealing();
 #ifdef DNOX_TEST_REAL_DF
     std::printf ("[real] DeepFilterNet3\n");
     testRealNetwork();

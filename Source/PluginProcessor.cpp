@@ -9,21 +9,64 @@
 
 namespace
 {
-/** One DeepFilterNet3 instance seen through the engine's NeuralChannel interface. */
+/** One DeepFilterNet3 instance seen through the engine's NeuralChannel interface.
+    Self-healing: if the engine reports invalid output, the instance is swapped (on the
+    audio thread, lock- and allocation-free) for a fresh spare prepared in the background. */
 class DfChannel final : public dnox::NeuralChannel
 {
 public:
-    explicit DfChannel (DnoxDf* s) : st (s) {}
-    ~DfChannel() override { dnox_df_free (st); }
+    DfChannel (DnoxDf* s, DnoxDf* sp) : st (s) { spare.store (sp); }
+    ~DfChannel() override
+    {
+        dnox_df_free (st);
+        dnox_df_free (spare.exchange (nullptr));
+        dnox_df_free (trash.exchange (nullptr));
+    }
 
     bool processFrame (const float* in, float* out, float& lsnr) override
     {
+        if (resetRequested.load (std::memory_order_relaxed) && trash.load (std::memory_order_acquire) == nullptr)
+        {
+            if (DnoxDf* fresh = spare.exchange (nullptr, std::memory_order_acq_rel))
+            {
+                trash.store (st, std::memory_order_release);  // freed later by maintain()
+                st = fresh;
+                dnox_df_set_character (st, focus ? 1 : 0);
+                resetRequested.store (false, std::memory_order_relaxed);
+                resets.fetch_add (1, std::memory_order_relaxed);
+            }
+        }
         return dnox_df_process (st, in, out, &lsnr) == 0;
     }
-    void setCharacter (bool focus) override { dnox_df_set_character (st, focus ? 1 : 0); }
+    void setCharacter (bool f) override
+    {
+        focus = f;
+        dnox_df_set_character (st, f ? 1 : 0);
+    }
+    void requestReset() override { resetRequested.store (true, std::memory_order_relaxed); }
+
+    /** Background/message thread: frees replaced instances, keeps a spare ready. */
+    template <typename MakeFn>
+    void maintain (MakeFn&& make)
+    {
+        dnox_df_free (trash.exchange (nullptr, std::memory_order_acq_rel));
+        if (spare.load (std::memory_order_acquire) == nullptr)
+        {
+            DnoxDf* s = make();
+            DnoxDf* expected = nullptr;
+            if (s != nullptr && ! spare.compare_exchange_strong (expected, s))
+                dnox_df_free (s);
+        }
+    }
+
+    std::atomic<int> resets { 0 };
 
 private:
     DnoxDf* st;
+    std::atomic<DnoxDf*> spare { nullptr };
+    std::atomic<DnoxDf*> trash { nullptr };
+    std::atomic<bool> resetRequested { false };
+    bool focus = false;
 };
 
 /** The model is parsed/optimised once per process and cloned for every channel of
@@ -78,10 +121,13 @@ AlphaDnoxProcessor::AlphaDnoxProcessor()
     bypassParam = apvts.getParameter (bypass);
 
     startEngineLoader();
+    maintenance.onTick = [this] { maintainEngine(); };
+    maintenance.startTimer (1000);
 }
 
 AlphaDnoxProcessor::~AlphaDnoxProcessor()
 {
+    maintenance.stopTimer();
     if (loader.joinable())
         loader.join();
     neural.store (nullptr);
@@ -104,12 +150,23 @@ void AlphaDnoxProcessor::startEngineLoader()
                 engineState.store (EngineState::failed);
                 return;
             }
-            ch = std::make_unique<DfChannel> (s);
+            ch = std::make_unique<DfChannel> (s, cache->makeInstance());
         }
         neuralOwned = std::move (set);
         neural.store (neuralOwned.get(), std::memory_order_release);
         engineState.store (EngineState::ready);
     });
+}
+
+void AlphaDnoxProcessor::maintainEngine()
+{
+    if (engineState.load() != EngineState::ready)
+        return;
+    juce::SharedResourcePointer<ModelCache> cache;
+    if (auto* set = neural.load (std::memory_order_acquire))
+        for (auto& ch : set->channels)
+            if (auto* df = dynamic_cast<DfChannel*> (ch.get()))
+                df->maintain ([&] { return cache->makeInstance(); });
 }
 
 //==============================================================================
@@ -199,6 +256,7 @@ void AlphaDnoxProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     meters.lsnr.store (s.lsnrDb);
     meters.neuralActive.store (s.neuralActive);
     meters.clicks.store (s.clicksRepaired);
+    meters.recoveries.store ((int) (s.neuralFaults + s.dspRecoveries));
     meters.humHz.store (s.humHz);
 
     // the engine exposes scope data of its last internal chunk; for activity history we

@@ -14,6 +14,22 @@ constexpr int kWarmupFrames = 4;    // neural frames passed through after (re)st
 constexpr double kXoverTau = 0.05;  // crossover frequency smoothing (s)
 
 inline float lerp (float a, float b, float t) noexcept { return a + (b - a) * t; }
+
+/** true if every sample is finite and within +-kMaxSample */
+inline bool frameValid (const float* x, int n) noexcept
+{
+    for (int i = 0; i < n; ++i)
+        if (! (std::abs (x[i]) <= kMaxSample))  // also false for NaN
+            return false;
+    return true;
+}
+
+inline float sanitize (float v) noexcept
+{
+    if (! (std::abs (v) <= kMaxSample))
+        return std::isnan (v) ? 0.0f : (v > 0.0f ? kMaxSample : -kMaxSample);
+    return v;
+}
 } // namespace
 
 float amountToReductionDb (float amount) noexcept
@@ -206,8 +222,20 @@ void DnoxEngine::runVoice (Channel& c, NeuralChannel* nn)
         float lsnr = 0.0f;
         if (nn->processFrame (c.frameIn.data(), c.frameOut.data(), lsnr))
         {
-            c.lastLsnr = lsnr;
-            useNeural = true;
+            if (frameValid (c.frameOut.data(), kNeuralFrame) && std::isfinite (lsnr))
+            {
+                c.lastLsnr = lsnr;
+                useNeural = true;
+            }
+            else
+            {
+                // invalid output (NaN/Inf/runaway): never let it reach the audio path.
+                // Ask for a fresh network instance and warm up again meanwhile.
+                ++stats.neuralFaults;
+                nn->requestReset();
+                c.nnFrames = 0;
+                c.lastLsnr = 0.0f;
+            }
         }
         else
         {
@@ -243,6 +271,12 @@ void DnoxEngine::runFrame (Channel& c, NeuralChannel* nn)
     // The MUSIC restorer always runs (cheap) so its noise estimate is ready when needed.
     c.restorer.setOptions (restoreOpts);
     c.restorer.processFrame (c.frameIn.data(), c.frameMusic.data());
+    if (! frameValid (c.frameMusic.data(), kNeuralFrame))
+    {
+        ++stats.dspRecoveries;
+        c.restorer.reset();
+        c.frameMusic.fill (0.0f);
+    }
 
     if (music)
     {
@@ -416,7 +450,7 @@ void DnoxEngine::processChunk (float* const* io, int numChannels, int n, NeuralS
 
         for (int i = 0; i < n; ++i)
         {
-            const float v = x[i];
+            const float v = sanitize (x[i]);  // hosts can send NaN/Inf/huge values
             tmpDry[(size_t) i] = c.dryLine[(size_t) c.dryPos];
             c.dryLine[(size_t) c.dryPos] = v;
             if (++c.dryPos >= dryDelay)
@@ -440,6 +474,7 @@ void DnoxEngine::processChunk (float* const* io, int numChannels, int n, NeuralS
         }
 
         double bands[5];
+        bool chunkBad = false;
         for (int i = 0; i < n; ++i)
         {
             const float t = (float) (i + 1) * invN;
@@ -469,9 +504,25 @@ void DnoxEngine::processChunk (float* const* io, int numChannels, int n, NeuralS
             const float bp = lerp (bypassCur, bypassTgt, t);
             y = y + (dry - y) * bp;
 
+            if (! (std::abs (y) <= kMaxSample) || ! std::isfinite (removed))
+            {
+                chunkBad = true;
+                y = dry;  // never output garbage
+            }
             x[i] = y;
             scopeOut[(size_t) i] += y * scopeScale;
-            scopeRemoved[(size_t) i] += removed * scopeScale * (1.0f - bp);
+            scopeRemoved[(size_t) i] += (chunkBad ? 0.0f : removed) * scopeScale * (1.0f - bp);
+        }
+
+        if (chunkBad)
+        {
+            // Self-healing: a non-finite value got into the filter states. Reset them so
+            // the channel recovers immediately instead of staying silent.
+            ++stats.dspRecoveries;
+            c.xo.reset();
+            c.restorer.reset();
+            for (auto& v : c.fifo)
+                if (! (std::abs (v) <= kMaxSample)) v = 0.0f;
         }
     }
 

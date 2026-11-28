@@ -439,7 +439,7 @@ void AlphaDnoxEditor::timerCallback()
     lines.add ("CORE : " + stateTxt);
     lines.add (musicMode ? "MODE : MUSIC RESTORE" : "MODEL: DEEPFILTERNET3");
     lines.add ("RATE : " + String (sr / 1000.0, 1) + " kHz");
-    lines.add ("LAT  : " + String (latMs, 1) + " ms");
+    lines.add ("LAT  : " + String (latMs, 1) + " ms" + (m.recoveries.load() > 0 ? "  FIX " + String (m.recoveries.load()) : String()));
     if (musicMode)
         lines.add ("CLICKS " + String (m.clicks.load()) + "  HUM " + String (m.humHz.load()) + "Hz");
     else

@@ -17,6 +17,9 @@
 namespace dnox
 {
 
+/** Largest sample magnitude accepted anywhere in the engine (about +40 dBFS). */
+constexpr float kMaxSample = 100.0f;
+
 constexpr int kNeuralRate = 48000;
 constexpr int kNeuralFrame = 480;     // 10 ms
 constexpr int kNeuralLatency = 1440;  // samples @ 48 kHz (STFT overlap 480 + lookahead 2 x 480)
@@ -30,6 +33,9 @@ public:
     /** Must output the input delayed by kNeuralLatency samples (denoised). */
     virtual bool processFrame (const float* in, float* out, float& lsnrDb) = 0;
     virtual void setCharacter (bool focus) = 0;
+    /** Called (audio thread, must not block) when the instance produced invalid output:
+        the implementation should switch to a fresh instance as soon as one is available. */
+    virtual void requestReset() {}
 };
 
 /** A ready-to-use set of neural channels (one per audio channel). */
@@ -62,6 +68,8 @@ struct EngineStats
     uint32_t underruns = 0;
     int clicksRepaired = 0;
     int humHz = 50;
+    uint32_t neuralFaults = 0;   // invalid frames from the network (replaced by pass-through)
+    uint32_t dspRecoveries = 0;  // non-finite values caught in the engine (states reset)
 };
 
 /** Reduction (dB) applied at a given amount (0..1). Returns >= 999 for "full". */
