@@ -40,6 +40,18 @@ std::string lower (std::string s)
     return s;
 }
 
+std::string jsonEscape (const std::string& in)
+{
+    std::string o;
+    for (unsigned char c : in)
+    {
+        if (c == '"' || c == '\\') { o += '\\'; o += (char) c; }
+        else if (c < 0x20) { char b[8]; std::snprintf (b, sizeof (b), "\\u%04x", c); o += b; }
+        else o += (char) c;
+    }
+    return o;
+}
+
 bool parseBool (const std::string& v, bool& out)
 {
     const auto l = lower (v);
@@ -344,7 +356,7 @@ int main (int argc, char** argv)
         std::printf ("{\"ok\":true,\"input\":\"%s\",\"output\":\"%s\",\"source\":\"%s\",\"amount\":%.1f,"
                      "\"sample_rate\":%d,\"channels\":%d,\"duration_s\":%.3f,\"processing_s\":%.3f,"
                      "\"clicks_repaired\":%d,\"engine_latency_samples\":%d,\"underruns\":%u}\n",
-                     inPath.c_str(), outPath.c_str(), p.music ? "music" : "voice", p.amount * 100.0f, fs, in.channels,
+                     jsonEscape (inPath).c_str(), jsonEscape (outPath).c_str(), p.music ? "music" : "voice", p.amount * 100.0f, fs, in.channels,
                      dur, secs, clicks, latency, underruns);
     }
     else if (! quiet)
