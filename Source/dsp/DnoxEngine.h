@@ -24,6 +24,9 @@ constexpr int kNeuralRate = 48000;
 constexpr int kNeuralFrame = 480;     // 10 ms
 constexpr int kNeuralLatency = 1440;  // samples @ 48 kHz (STFT overlap 480 + lookahead 2 x 480)
 constexpr int kMaxChannels = 2;
+/** Channels have their neural frames staggered by half a frame (so the heavy work of
+    L and R never lands in the same host buffer); compensated by an extra frame of delay. */
+constexpr int kNeuralPathDelay = kNeuralLatency + kNeuralFrame;  // samples @ 48 kHz
 
 /** One mono neural denoiser instance working at 48 kHz with 480-sample frames. */
 class NeuralChannel

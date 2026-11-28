@@ -18,6 +18,7 @@ constexpr float kClickThreshold = 11.0f;   // x median |2nd difference|
 constexpr int kClickMaxLen = 120;          // 2.5 ms: longer events are real transients
 constexpr int kClickPadBefore = 8;
 constexpr int kClickPadAfter = 10;
+constexpr int kMaxRepairsPerFrame = 24;   // bounds the CPU cost per 10 ms frame
 constexpr int kIsoWindow = 144;           // 3 ms of context on each side
 constexpr float kIsoRatio = 0.18f;         // context RMS must stay below 18% of the click peak
 
@@ -130,15 +131,14 @@ void MusicRestorer::repairGap (float* x, int n, int start, int end)
         // autocorrelation of the (Hann-windowed) left and right context
         double r[kOrder + 1] = {};
         auto accumulate = [&] (const float* seg, int len) {
+            double* w = arWin.data();
+            for (int i = 0; i < len; ++i)
+                w[i] = (double) seg[i] * (0.5 - 0.5 * std::cos (kTwoPi * (i + 0.5) / len));
             for (int lag = 0; lag <= kOrder; ++lag)
             {
                 double acc = 0.0;
                 for (int i = lag; i < len; ++i)
-                {
-                    const double w0 = 0.5 - 0.5 * std::cos (kTwoPi * (i + 0.5) / len);
-                    const double w1 = 0.5 - 0.5 * std::cos (kTwoPi * (i - lag + 0.5) / len);
-                    acc += (double) seg[i] * w0 * (double) seg[i - lag] * w1;
-                }
+                    acc += w[i] * w[i - lag];
                 r[lag] += acc;
             }
         };
@@ -234,7 +234,8 @@ void MusicRestorer::declickFrame (float* frameOut)
         const float thrLow = 0.2f * thr;
 
         int i = kFrame;
-        while (i < 2 * kFrame)
+        int repairsThisFrame = 0;
+        while (i < 2 * kFrame && repairsThisFrame < kMaxRepairsPerFrame)
         {
             if (dAbs[(size_t) i] <= thr)
             {
@@ -285,6 +286,7 @@ void MusicRestorer::declickFrame (float* frameOut)
             }
 
             repairGap (x, n, start, end);
+            ++repairsThisFrame;
             ++clicks;
             // refresh the detector around the repaired region
             for (int k = std::max (2, start); k < std::min (n, end + 3); ++k)

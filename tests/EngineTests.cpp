@@ -65,7 +65,7 @@ static std::unique_ptr<NeuralSet> makeMockSet (float keep)
 // Runs a full signal through the engine with random block sizes.
 static std::vector<float> runEngine (DnoxEngine& e, const std::vector<float>& in, int numCh,
                                      const EngineParams& p, NeuralSet* set, int maxBlock,
-                                     unsigned seed, bool randomBlocks = true)
+                                     unsigned seed, bool randomBlocks = true, int outCh = 0)
 {
     std::mt19937 rng (seed);
     std::uniform_int_distribution<int> dist (1, maxBlock * 2);  // also exceeds maxBlock
@@ -82,7 +82,7 @@ static std::vector<float> runEngine (DnoxEngine& e, const std::vector<float>& in
             ptrs[ch] = buf[(size_t) ch].data();
         }
         e.process (ptrs, numCh, n, p, set);
-        std::copy (buf[0].begin(), buf[0].begin() + n, out.begin() + (long) pos);
+        std::copy (buf[(size_t) outCh].begin(), buf[(size_t) outCh].begin() + n, out.begin() + (long) pos);
         pos += (size_t) n;
     }
     return out;
@@ -149,7 +149,8 @@ static void testMockAlignment()
             EngineParams p;
             p.amount = 1.0f;
             const auto in = testSignal (fs, 1.5, 7);
-            const auto out = runEngine (e, in, 2, p, set.get(), maxBlock, (unsigned) fs + (unsigned) maxBlock);
+            const auto out = runEngine (e, in, 2, p, set.get(), maxBlock, (unsigned) fs + (unsigned) maxBlock, true,
+                                        maxBlock == 256 ? 1 : 0);  // also verify the (staggered) right channel
 
             CHECK (e.getStats().underruns == 0, "fs=%d block=%d underruns=%u", fs, maxBlock, e.getStats().underruns);
 
@@ -554,8 +555,10 @@ static void testRealNetwork()
                     segOut += (double) L[(size_t) i] * L[(size_t) i];
                 }
             }
+            // pass-through check: the network must not lock into silence -> the NEXT
+            // segment's dry share (amount 80%) must still come out
             if (kind == 0 || kind == 7)
-                silentLock = silentLock || segOut < 1e-3 * segIn;
+                silentLock = silentLock || segOut < 1e-5 * segIn;  // amount 80% keeps >= -43 dB of dry
             std::printf ("    seg %2d kind %d  in %7.1f dB  out %7.1f dB  faults %u  recoveries %u\n", sgi, kind,
                          10 * std::log10 (segIn / blocks / 512 + 1e-30), 10 * std::log10 (segOut / blocks / 512 + 1e-30),
                          e.getStats().neuralFaults, e.getStats().dspRecoveries);

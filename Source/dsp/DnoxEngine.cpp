@@ -56,6 +56,9 @@ struct DnoxEngine::Channel
     Resampler up, down;
     std::array<float, kNeuralFrame> frameIn {}, frameOut {}, frameFb {};
     int frameFill = 0;
+    int staggerIn = 0;                              // zeros pre-filled at the input (frame phase)
+    std::array<float, kNeuralFrame> post {};        // output delay that equalises the stagger
+    int postPos = 0, postLen = kNeuralFrame;
 
     std::array<float, kNeuralLatency> fbDelay {};  // pass-through path while the network warms up
     int fbPos = 0;
@@ -108,6 +111,8 @@ void DnoxEngine::prepare (double sampleRate, int maximumBlockSize, int numChanne
             c->down.prepare (kNeuralRate, fsInt);
             hold = c->up.holdbackSeconds() + c->down.holdbackSeconds();
         }
+        c->staggerIn = (ch * kNeuralFrame) / kMaxChannels;  // L: 0, R: 240
+        c->postLen = kNeuralFrame - c->staggerIn;          // L: 480, R: 240 -> same total delay
         chans.push_back (std::move (c));
     }
 
@@ -116,7 +121,7 @@ void DnoxEngine::prepare (double sampleRate, int maximumBlockSize, int numChanne
     else
         prefill = kNeuralFrame;
 
-    const int neuralDelayHost = (int) std::llround ((double) kNeuralLatency * fs / (double) kNeuralRate);
+    const int neuralDelayHost = (int) std::llround ((double) kNeuralPathDelay * fs / (double) kNeuralRate);
     dryDelay = prefill + neuralDelayHost;
     latency = dryDelay;
 
@@ -146,8 +151,10 @@ void DnoxEngine::reset()
     {
         c->up.reset();
         c->down.reset();
-        c->frameFill = 0;
         c->frameIn.fill (0.0f);
+        c->frameFill = c->staggerIn;
+        c->post.fill (0.0f);
+        c->postPos = 0;
         c->fbDelay.fill (0.0f);
         c->fbPos = 0;
         std::fill (c->fifo.begin(), c->fifo.end(), 0.0f);
@@ -268,14 +275,31 @@ void DnoxEngine::runVoice (Channel& c, NeuralChannel* nn)
 
 void DnoxEngine::runFrame (Channel& c, NeuralChannel* nn)
 {
-    // The MUSIC restorer always runs (cheap) so its noise estimate is ready when needed.
-    c.restorer.setOptions (restoreOpts);
-    c.restorer.processFrame (c.frameIn.data(), c.frameMusic.data());
-    if (! frameValid (c.frameMusic.data(), kNeuralFrame))
+    // The MUSIC restorer only runs in MUSIC mode (and on the frame that leaves it).
+    if (music || c.lastMusic)
     {
-        ++stats.dspRecoveries;
-        c.restorer.reset();
-        c.frameMusic.fill (0.0f);
+        if (music && ! c.lastMusic)
+        {
+            // entering MUSIC: prime the restorer with the 3 previous frames (kept in the
+            // pass-through delay line) so its output is complete and aligned right away
+            c.restorer.reset();
+            c.restorer.setOptions (restoreOpts);
+            float tmpIn[kNeuralFrame], tmpOut[kNeuralFrame];
+            for (int f = 0; f < kNeuralLatency / kNeuralFrame; ++f)
+            {
+                for (int i = 0; i < kNeuralFrame; ++i)
+                    tmpIn[i] = c.fbDelay[(size_t) ((c.fbPos + f * kNeuralFrame + i) % kNeuralLatency)];
+                c.restorer.processFrame (tmpIn, tmpOut);
+            }
+        }
+        c.restorer.setOptions (restoreOpts);
+        c.restorer.processFrame (c.frameIn.data(), c.frameMusic.data());
+        if (! frameValid (c.frameMusic.data(), kNeuralFrame))
+        {
+            ++stats.dspRecoveries;
+            c.restorer.reset();
+            c.frameMusic.fill (0.0f);
+        }
     }
 
     if (music)
@@ -435,15 +459,16 @@ void DnoxEngine::processChunk (float* const* io, int numChannels, int n, NeuralS
             {
                 c.frameFill = 0;
                 runFrame (c, nn);
-                if (needsResampling)
+                for (int k = 0; k < kNeuralFrame; ++k)
                 {
-                    for (int k = 0; k < kNeuralFrame; ++k)
-                        c.down.push (c.frameOut[(size_t) k], [&] (float y) { c.fifoPush (y); });
-                }
-                else
-                {
-                    for (int k = 0; k < kNeuralFrame; ++k)
-                        c.fifoPush (c.frameOut[(size_t) k]);
+                    const float y0 = c.post[(size_t) c.postPos];
+                    c.post[(size_t) c.postPos] = c.frameOut[(size_t) k];
+                    if (++c.postPos >= c.postLen)
+                        c.postPos = 0;
+                    if (needsResampling)
+                        c.down.push (y0, [&] (float y) { c.fifoPush (y); });
+                    else
+                        c.fifoPush (y0);
                 }
             }
         };

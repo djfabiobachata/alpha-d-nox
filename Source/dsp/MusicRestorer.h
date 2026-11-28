@@ -63,6 +63,7 @@ private:
     std::array<float, 3 * kFrame> dcBuf {};
     std::vector<float> dAbs, dTmp;
     std::vector<double> gapFwd, gapBwd;
+    std::array<double, 400> arWin {};
     int dcFrames = 0;
     int clicks = 0;
 
