@@ -120,6 +120,9 @@ AlphaDnoxProcessor::AlphaDnoxProcessor()
         pXovers[(size_t) i] = apvts.getRawParameterValue (xover (i));
     bypassParam = apvts.getParameter (bypass);
 
+    if (wrapperType == wrapperType_Standalone)
+        enableAppSession();
+
     startEngineLoader();
     maintenance.onTick = [this] { maintainEngine(); };
     maintenance.startTimer (1000);
@@ -128,6 +131,7 @@ AlphaDnoxProcessor::AlphaDnoxProcessor()
 AlphaDnoxProcessor::~AlphaDnoxProcessor()
 {
     maintenance.stopTimer();
+    session.reset();
     if (loader.joinable())
         loader.join();
     neural.store (nullptr);
@@ -158,6 +162,46 @@ void AlphaDnoxProcessor::startEngineLoader()
     });
 }
 
+void AlphaDnoxProcessor::enableAppSession()
+{
+    if (session == nullptr)
+        session = std::make_unique<dnox::app::AppSession>();
+}
+
+std::unique_ptr<dnox::NeuralSet> AlphaDnoxProcessor::createOfflineNeuralSet (int channels)
+{
+    juce::SharedResourcePointer<ModelCache> cache;
+    auto set = std::make_unique<dnox::NeuralSet>();
+    for (int c = 0; c < juce::jmin (channels, dnox::kMaxChannels); ++c)
+    {
+        DnoxDf* s = cache->makeInstance();
+        if (s == nullptr)
+            return nullptr;
+        set->channels[(size_t) c] = std::make_unique<DfChannel> (s, nullptr);
+    }
+    return set;
+}
+
+dnox::EngineParams AlphaDnoxProcessor::makeEngineParams() const
+{
+    dnox::EngineParams p;
+    p.amount = pAmount->load() * 0.01f;
+    p.multiband = pMode->load() > 0.5f;
+    p.focus = pCharacter->load() > 0.5f;
+    p.noiseOnly = pListen->load() > 0.5f;
+    p.outputGain = juce::Decibels::decibelsToGain (pOutput->load());
+    p.bypass = pBypass->load() > 0.5f;
+    p.music = pSource->load() > 0.5f;
+    p.dehiss = pDehiss->load() > 0.5f;
+    p.declick = pDeclick->load() > 0.5f;
+    p.dehum = pDehum->load() > 0.5f;
+    for (size_t i = 0; i < 5; ++i)
+        p.bandAmount[i] = pBands[i]->load() * 0.01f;
+    for (size_t i = 0; i < 4; ++i)
+        p.crossoverHz[i] = pXovers[i]->load();
+    return p;
+}
+
 void AlphaDnoxProcessor::maintainEngine()
 {
     if (engineState.load() != EngineState::ready)
@@ -183,6 +227,8 @@ void AlphaDnoxProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     const int channels = juce::jmax (1, juce::jmin (2, getTotalNumOutputChannels()));
     engine.prepare (sampleRate, juce::jmax (32, samplesPerBlock), channels);
+    if (session != nullptr)
+        session->prepare (sampleRate, samplesPerBlock);
     currentRate.store (sampleRate);
     currentLatency.store (engine.getLatencySamples());
     setLatencySamples (engine.getLatencySamples());
@@ -190,7 +236,11 @@ void AlphaDnoxProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     histCount = 0;
 }
 
-void AlphaDnoxProcessor::releaseResources() {}
+void AlphaDnoxProcessor::releaseResources()
+{
+    if (session != nullptr)
+        session->release();
+}
 
 void AlphaDnoxProcessor::reset()
 {
@@ -228,21 +278,10 @@ void AlphaDnoxProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     if (channels <= 0 || buffer.getNumSamples() == 0)
         return;
 
-    dnox::EngineParams p;
-    p.amount = pAmount->load() * 0.01f;
-    p.multiband = pMode->load() > 0.5f;
-    p.focus = pCharacter->load() > 0.5f;
-    p.noiseOnly = pListen->load() > 0.5f;
-    p.outputGain = juce::Decibels::decibelsToGain (pOutput->load());
-    p.bypass = pBypass->load() > 0.5f;
-    p.music = pSource->load() > 0.5f;
-    p.dehiss = pDehiss->load() > 0.5f;
-    p.declick = pDeclick->load() > 0.5f;
-    p.dehum = pDehum->load() > 0.5f;
-    for (size_t i = 0; i < 5; ++i)
-        p.bandAmount[i] = pBands[i]->load() * 0.01f;
-    for (size_t i = 0; i < 4; ++i)
-        p.crossoverHz[i] = pXovers[i]->load();
+    if (session != nullptr)
+        session->renderInput (buffer);  // FILE mode: the file replaces the device input
+
+    const dnox::EngineParams p = makeEngineParams();
 
     engine.process (buffer.getArrayOfWritePointers(), channels, buffer.getNumSamples(), p,
                     neural.load (std::memory_order_acquire));

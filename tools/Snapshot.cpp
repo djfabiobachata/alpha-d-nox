@@ -17,8 +17,34 @@ public:
         args = juce::StringArray::fromTokens (cmd, true);
         args.removeEmptyStrings();
         proc = std::make_unique<AlphaDnoxProcessor>();
-        if (args.size() > 2)
+        if (args.contains ("--app") || args.contains ("--export"))
+            proc->enableAppSession();
+        if (args.size() > 2 && args[2].containsOnly ("0123456789"))
             proc->setCurrentProgram (args[2].getIntValue());
+
+        // headless export test: dnox_snapshot --export <in> <out> [voice|music]
+        if (args[0] == "--export")
+        {
+            exportMode = true;
+            if (args.size() > 3 && args[3] == "music")
+                if (auto* prm = proc->apvts.getParameter ("source")) prm->setValueNotifyingHost (1.0f);
+            proc->prepareToPlay (48000.0, 512);
+            auto* s = proc->getSession();
+            const juce::File in (args[1]), out (args[2]);
+            s->open (in, [this, s, out] (bool ok, juce::String msg) {
+                std::printf ("open: %d %s\n", (int) ok, msg.toRawUTF8());
+                if (! ok) { setApplicationReturnValue (2); quit(); return; }
+                std::printf ("length %.2f s video=%d\n", s->getLengthSeconds(), (int) s->isVideo());
+                s->startExport (out, proc->makeEngineParams(),
+                                [p = proc.get()] (int ch) { return p->createOfflineNeuralSet (ch); },
+                                [this] (bool ok2, juce::String m2) {
+                                    std::printf ("export: %d %s\n", (int) ok2, m2.toRawUTF8());
+                                    setApplicationReturnValue (ok2 ? 0 : 3);
+                                    quit();
+                                });
+            });
+            return;
+        }
         proc->prepareToPlay (44100.0, 512);
         buffer.setSize (2, 512);
         editor.reset (proc->createEditor());
@@ -30,6 +56,7 @@ public:
 
     void timerCallback() override
     {
+        if (exportMode) return;
         // speech-like bursts + broadband noise
         for (int b = 0; b < 2; ++b)
         {
@@ -62,6 +89,7 @@ public:
     void shutdown() override
     {
         stopTimer();
+        if (window) window->clearContentComponent();
         window = nullptr;
         editor = nullptr;
         proc = nullptr;
@@ -77,6 +105,7 @@ private:
     std::normal_distribution<float> nd { 0.0f, 1.0f };
     int64_t n = 0;
     int ticks = 0;
+    bool exportMode = false;
 };
 
 START_JUCE_APPLICATION (SnapshotApp)

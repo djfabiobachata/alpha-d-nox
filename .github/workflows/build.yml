@@ -91,11 +91,30 @@ jobs:
         run: |
           codesign --force --sign - build/dnox
           lipo -info build/dnox
-          for P in "build/AlphaDNOX_artefacts/Release/VST3/Alpha D-NOX.vst3" "build/AlphaDNOX_artefacts/Release/AU/Alpha D-NOX.component"; do
+          for P in "build/AlphaDNOX_artefacts/Release/VST3/Alpha D-NOX.vst3" "build/AlphaDNOX_artefacts/Release/AU/Alpha D-NOX.component" "build/AlphaDNOX_artefacts/Release/Standalone/Alpha D-NOX.app"; do
             codesign --force --deep --sign - "$P"
             codesign --verify --verbose "$P"
             lipo -info "$P/Contents/MacOS/Alpha D-NOX"
           done
+
+      - name: Stand-alone app smoke test
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            APP="build/AlphaDNOX_artefacts/Release/Standalone/Alpha D-NOX.app/Contents/MacOS/Alpha D-NOX"
+          else
+            APP="build/AlphaDNOX_artefacts/Release/Standalone/Alpha D-NOX.exe"
+          fi
+          ls -la "$APP"
+          "$APP" &
+          PID=$!
+          sleep 20
+          if kill -0 $PID 2>/dev/null; then
+            echo "app is running"
+            kill $PID || true
+          else
+            wait $PID; echo "app exited early with code $?"; exit 1
+          fi
 
       - name: Audio Unit validation (auval)
         if: runner.os == 'macOS'
@@ -130,11 +149,13 @@ jobs:
           cp docs/LEGGIMI.txt docs/README_EN.txt "dist/Alpha D-NOX/"
           if [ "$RUNNER_OS" = "macOS" ]; then
             cp -R "build/AlphaDNOX_artefacts/Release/AU/Alpha D-NOX.component" "dist/Alpha D-NOX/"
+            cp -R "build/AlphaDNOX_artefacts/Release/Standalone/Alpha D-NOX.app" "dist/Alpha D-NOX/"
             cp scripts/install-macos.command "dist/Alpha D-NOX/"
             chmod +x "dist/Alpha D-NOX/install-macos.command"
             (cd dist && ditto -c -k --sequesterRsrc --keepParent "Alpha D-NOX" "${{ matrix.artifact }}.zip")
           else
             cp scripts/install-windows.bat "dist/Alpha D-NOX/"
+            cp "build/AlphaDNOX_artefacts/Release/Standalone/Alpha D-NOX.exe" "dist/Alpha D-NOX/"
             (cd dist && 7z a -tzip "${{ matrix.artifact }}.zip" "Alpha D-NOX" > /dev/null)
           fi
           ls -la dist
@@ -202,13 +223,15 @@ jobs:
             **Alpha D-NOX** - neural voice denoiser & music restorer (VST3, + AU on Mac) for macOS (Apple Silicon + Intel) and Windows x64.
 
             🇮🇹 **Installazione**
-            - **macOS** (`Alpha-D-NOX-macOS.zip`): macOS mostra "Apple non può verificare…": clicca **Fine**. Apri il Terminale, scrivi `xattr -cr ` e trascina la cartella `Alpha D-NOX`, Invio. Poi doppio clic su `install-macos.command` (password del Mac). Se serve: Impostazioni di Sistema → Privacy e sicurezza → **Apri comunque**.
-            - **Windows** (`Alpha-D-NOX-Windows.zip`): copia `Alpha D-NOX.vst3` in `C:\Program Files\Common Files\VST3` (oppure `install-windows.bat` come amministratore).
+            - **macOS** (`Alpha-D-NOX-macOS.zip`): macOS mostra "Apple non può verificare…": clicca **Fine**. Apri il Terminale, scrivi `xattr -cr ` e trascina la cartella `Alpha D-NOX`, Invio. Poi doppio clic su `install-macos.command` (password del Mac): installa VST3, AU e l'app **Alpha D-NOX** in Applicazioni. Se serve: Impostazioni di Sistema → Privacy e sicurezza → **Apri comunque**.
+            - **App stand-alone**: apri o trascina un file audio/video, ascoltalo pulito ed esportalo (EXPORT), oppure pulisci il microfono in diretta (LIVE). Per i video serve ffmpeg (`brew install ffmpeg` / `winget install Gyan.FFmpeg`).
+            - **Windows** (`Alpha-D-NOX-Windows.zip`): copia `Alpha D-NOX.vst3` in `C:\Program Files\Common Files\VST3` (oppure `install-windows.bat` come amministratore). `Alpha D-NOX.exe` è l'app stand-alone: lo script la installa in Programmi con un collegamento sul desktop, oppure puoi avviarla direttamente.
             - Poi riscansiona i plugin: FL Studio (Options → Manage plugins → Find more plugins), DaVinci Resolve (riavvia; Fairlight → Effects → Audio FX).
 
             🇬🇧 **Installation**
-            - **macOS** (`Alpha-D-NOX-macOS.zip`): macOS shows "Apple could not verify…": click **Done**. Open Terminal, type `xattr -cr ` and drag in the `Alpha D-NOX` folder, press Return. Then double-click `install-macos.command` (Mac password). If needed: System Settings → Privacy & Security → **Open Anyway**.
-            - **Windows** (`Alpha-D-NOX-Windows.zip`): copy `Alpha D-NOX.vst3` to `C:\Program Files\Common Files\VST3` (or run `install-windows.bat` as administrator).
+            - **macOS** (`Alpha-D-NOX-macOS.zip`): macOS shows "Apple could not verify…": click **Done**. Open Terminal, type `xattr -cr ` and drag in the `Alpha D-NOX` folder, press Return. Then double-click `install-macos.command` (Mac password): it installs VST3, AU and the **Alpha D-NOX** app in Applications. If needed: System Settings → Privacy & Security → **Open Anyway**.
+            - **Stand-alone app**: open or drop an audio/video file, listen to it cleaned and EXPORT it, or clean the microphone LIVE. Video needs ffmpeg (`brew install ffmpeg` / `winget install Gyan.FFmpeg`).
+            - **Windows** (`Alpha-D-NOX-Windows.zip`): copy `Alpha D-NOX.vst3` to `C:\Program Files\Common Files\VST3` (or run `install-windows.bat` as administrator). `Alpha D-NOX.exe` is the stand-alone app: the script installs it in Program Files with a desktop shortcut, or just run it.
             - Then rescan plugins: FL Studio (Options → Manage plugins → Find more plugins), DaVinci Resolve (restart; Fairlight → Effects → Audio FX).
 
             Full guide: `LEGGIMI.txt` (IT) / `README_EN.txt` (EN) inside the zip.

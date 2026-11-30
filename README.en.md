@@ -56,6 +56,17 @@ Removing the warning completely requires signing and notarizing the plugin with 
 1. Copy the `Alpha D-NOX.vst3` folder to `C:\Program Files\Common Files\VST3`. Alternatively, right-click `install-windows.bat` and choose **Run as administrator**.
 2. In FL Studio: *Options → Manage plugins → Find more plugins*.
 
+## Stand-alone app
+
+Alpha D-NOX also works **without a DAW**: on Mac the *Alpha D-NOX* app goes in Applications, on Windows there is `Alpha D-NOX.exe`. Below the plugin interface there is a file bar:
+
+- **OPEN** (or drop a file onto the window): opens audio (WAV, AIFF, FLAC, MP3, OGG, M4A…) and **video** (MP4, MOV, MKV…). Video needs [ffmpeg](https://ffmpeg.org) (`brew install ffmpeg` / `winget install Gyan.FFmpeg`).
+- **▶**: listen to the cleaned file; adjust the knobs while it plays and use BYPASS to compare with the original. Click the time bar to seek.
+- **EXPORT**: saves the whole cleaned file with the current settings and never overwrites the original. Audio is saved as 24-bit WAV/FLAC/AIFF; a video keeps its format and the picture is copied untouched.
+- **LIVE**: cleans the audio interface input in real time, for example a microphone, for streams or recordings. Use headphones to avoid feedback. Choose the device and inputs in *Options → Audio/MIDI Settings*.
+
+![Alpha D-NOX - app](docs/screenshot-app.png)
+
 ## Command line, video and Claude Code
 
 Besides the plugin there is **`dnox`**, the command line version with the same engine (`Alpha-D-NOX-CLI-*` zip in the releases). The zip also includes `dnox_video.py`, which cleans the audio of videos through ffmpeg without re-encoding the picture, and a **Claude Code skill**, so in an editing workflow you can just ask Claude "remove the background noise from this video".

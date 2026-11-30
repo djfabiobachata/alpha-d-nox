@@ -367,6 +367,22 @@ void DnoxLookAndFeel::drawButtonText (Graphics& g, TextButton& b, bool, bool dow
         g.fillPath (p);
         return;
     }
+    if (kind == "play")
+    {
+        const auto c = r.getCentre().translated (0, down ? 1.0f : 0.0f);
+        const float sz = jmin (r.getWidth(), r.getHeight()) * 0.22f;
+        const auto col2 = b.isEnabled() ? colours::cyan : colours::cyanDim;
+        Path p;
+        if (on)
+            p.addRectangle (c.x - sz * 0.8f, c.y - sz * 0.8f, sz * 1.6f, sz * 1.6f);
+        else
+            p.addTriangle (c.x - sz * 0.7f, c.y - sz, c.x - sz * 0.7f, c.y + sz, c.x + sz, c.y);
+        g.setColour (col2.withAlpha (0.3f));
+        g.strokePath (p, PathStrokeType (4.0f));
+        g.setColour (col2);
+        g.fillPath (p);
+        return;
+    }
     if (kind == "power")
     {
         const auto e = r.withSizeKeepingCentre (jmin (r.getWidth(), r.getHeight()), jmin (r.getWidth(), r.getHeight())).reduced (r.getHeight() * 0.27f);

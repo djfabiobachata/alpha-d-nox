@@ -6,18 +6,25 @@
 #include "PluginProcessor.h"
 #include "ui/DnoxLookAndFeel.h"
 #include "ui/Widgets.h"
+#include "ui/FileBar.h"
 
-class AlphaDnoxEditor final : public juce::AudioProcessorEditor, private juce::Timer
+class AlphaDnoxEditor final : public juce::AudioProcessorEditor,
+                              public juce::FileDragAndDropTarget,
+                              private juce::Timer
 {
 public:
     static constexpr int kBaseWidth = 1000;
-    static constexpr int kBaseHeight = 640;
+    static constexpr int kBaseHeight = 640;       // plugin
+    static constexpr int kAppBarHeight = 76;      // extra file bar in the stand-alone app
 
     explicit AlphaDnoxEditor (AlphaDnoxProcessor&);
     ~AlphaDnoxEditor() override;
 
     void paint (juce::Graphics&) override {}
     void resized() override;
+
+    bool isInterestedInFileDrag (const juce::StringArray& files) override;
+    void filesDropped (const juce::StringArray& files, int, int) override;
 
 private:
     /** Everything is laid out at 1000x640 inside this component, then scaled. */
@@ -71,6 +78,8 @@ private:
     std::unique_ptr<dnox::ui::LabeledKnob> xoverKnobs[4];
 
     dnox::ui::Terminal terminal;
+    std::unique_ptr<dnox::ui::FileBar> fileBar;
+    int baseHeight = kBaseHeight;
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;

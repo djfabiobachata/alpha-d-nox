@@ -1,5 +1,5 @@
 #!/bin/bash
-# Alpha D-NOX - installer for macOS (VST3 + Audio Unit)
+# Alpha D-NOX - installer for macOS (VST3 + Audio Unit + stand-alone app)
 # Installs system-wide in /Library/Audio/Plug-Ins (seen by FL Studio, DaVinci Resolve,
 # Logic, Ableton...), removes the download quarantine and re-signs ad-hoc.
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -23,6 +23,7 @@ install_one () {
 
 install_one "$DIR/Alpha D-NOX.vst3"      "/Library/Audio/Plug-Ins/VST3"
 install_one "$DIR/Alpha D-NOX.component" "/Library/Audio/Plug-Ins/Components"
+install_one "$DIR/Alpha D-NOX.app"       "/Applications"
 
 # remove old per-user copies to avoid duplicates
 rm -rf "$HOME/Library/Audio/Plug-Ins/VST3/Alpha D-NOX.vst3" "$HOME/Library/Audio/Plug-Ins/Components/Alpha D-NOX.component" 2>/dev/null
@@ -31,7 +32,8 @@ rm -rf "$HOME/Library/Audio/Plug-Ins/VST3/Alpha D-NOX.vst3" "$HOME/Library/Audio
 killall -9 AudioComponentRegistrar >/dev/null 2>&1
 
 echo ""
-echo "Fatto. Riavvia la DAW:"
+echo "Fatto. L'app stand-alone e' in Applicazioni (Alpha D-NOX)."
+echo "Riavvia la DAW:"
 echo "  - FL Studio: Options > Manage plugins > Find more plugins"
 echo "  - DaVinci Resolve: riavvia; trovi Alpha D-NOX in Fairlight > Effects > Audio FX"
 echo ""

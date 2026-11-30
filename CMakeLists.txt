@@ -3,7 +3,7 @@ cmake_minimum_required (VERSION 3.22)
 set (CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "Minimum macOS version")
 set (CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project (AlphaDNOX VERSION 1.2.0 LANGUAGES C CXX)
+project (AlphaDNOX VERSION 1.3.0 LANGUAGES C CXX)
 
 set (CMAKE_CXX_STANDARD 17)
 set (CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -12,9 +12,9 @@ option (DNOX_STUB_NEURAL "Developer build: replace the neural core with a stub (
 option (DNOX_BUILD_TESTS "Build the engine test program" ON)
 set (DNOX_JUCE_DIR "" CACHE PATH "Path to a local JUCE checkout (otherwise JUCE is downloaded)")
 if (APPLE)
-    set (DNOX_FORMATS "VST3;AU" CACHE STRING "Plugin formats to build")
+    set (DNOX_FORMATS "VST3;AU;Standalone" CACHE STRING "Plugin formats to build")
 else ()
-    set (DNOX_FORMATS "VST3" CACHE STRING "Plugin formats to build")
+    set (DNOX_FORMATS "VST3;Standalone" CACHE STRING "Plugin formats to build")
 endif ()
 
 # ---------------------------------------------------------------------------- JUCE
@@ -61,6 +61,8 @@ juce_add_plugin (AlphaDNOX
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
     VST3_CATEGORIES Fx Restoration
     AU_MAIN_TYPE kAudioUnitType_Effect
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "Alpha D-NOX uses the audio input to remove noise in LIVE mode."
     COPY_PLUGIN_AFTER_BUILD FALSE)
 
 juce_add_binary_data (DnoxAssets
@@ -77,7 +79,10 @@ target_sources (AlphaDNOX PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Source/ui/DnoxLookAndFeel.cpp
-    Source/ui/Widgets.cpp)
+    Source/ui/Widgets.cpp
+    Source/ui/FileBar.cpp
+    Source/app/AppSession.cpp
+    Source/app/FfmpegTools.cpp)
 
 target_include_directories (AlphaDNOX PRIVATE Source)
 
@@ -85,7 +90,8 @@ target_compile_definitions (AlphaDNOX PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
-    JUCE_REPORT_APP_USAGE=0)
+    JUCE_REPORT_APP_USAGE=0
+    JUCE_USE_MP3AUDIOFORMAT=1)
 
 if (DNOX_LINUX_MINIMAL_X11)
     target_compile_definitions (AlphaDNOX PUBLIC JUCE_USE_XRANDR=0 JUCE_USE_XINERAMA=0 JUCE_USE_XCURSOR=0)
@@ -96,8 +102,7 @@ target_link_libraries (AlphaDNOX
         DnoxAssets
         dnox_engine
         dnox_df
-        juce::juce_audio_processors
-        juce::juce_gui_basics
+        juce::juce_audio_utils
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)

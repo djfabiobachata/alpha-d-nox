@@ -228,15 +228,22 @@ AlphaDnoxEditor::AlphaDnoxEditor (AlphaDnoxProcessor& p)
     }
 
     content.addAndMakeVisible (terminal);
+
+    if (proc.isStandaloneApp())
+    {
+        baseHeight = kBaseHeight + kAppBarHeight;
+        fileBar = std::make_unique<FileBar> (proc);
+        content.addAndMakeVisible (*fileBar);
+    }
     tooltips = std::make_unique<TooltipWindow> (this, 600);
 
     layout();
 
     setResizable (true, true);
     if (auto* c = getConstrainer())
-        c->setFixedAspectRatio ((double) kBaseWidth / (double) kBaseHeight);
-    setResizeLimits (700, 448, 1600, 1024);
-    setSize (kBaseWidth, kBaseHeight);
+        c->setFixedAspectRatio ((double) kBaseWidth / (double) baseHeight);
+    setResizeLimits (700, 700 * baseHeight / kBaseWidth, 1600, 1600 * baseHeight / kBaseWidth);
+    setSize (kBaseWidth, baseHeight);
 
     timerCallback();
     startTimerHz (30);
@@ -251,7 +258,9 @@ AlphaDnoxEditor::~AlphaDnoxEditor()
 
 void AlphaDnoxEditor::layout()
 {
-    content.setBounds (0, 0, kBaseWidth, kBaseHeight);
+    content.setBounds (0, 0, kBaseWidth, baseHeight);
+    if (fileBar != nullptr)
+        fileBar->setBounds (14, kBaseHeight - 2, 972, kAppBarHeight - 10);
 
     presetLcd.setBounds (380, 20, 262, 38);
     prevBtn.setBounds (650, 20, 38, 38);
@@ -299,6 +308,17 @@ void AlphaDnoxEditor::resized()
 {
     const float s = (float) getWidth() / (float) kBaseWidth;
     content.setTransform (AffineTransform::scale (s));
+}
+
+bool AlphaDnoxEditor::isInterestedInFileDrag (const StringArray& files)
+{
+    return fileBar != nullptr && files.size() == 1;
+}
+
+void AlphaDnoxEditor::filesDropped (const StringArray& files, int, int)
+{
+    if (fileBar != nullptr && files.size() > 0)
+        fileBar->openFile (File (files[0]));
 }
 
 void AlphaDnoxEditor::setChoice (const char* id, int index)
@@ -389,6 +409,9 @@ void AlphaDnoxEditor::timerCallback()
         t << (db >= 999.0f ? "MAX" : (db <= 0.0f ? "OFF" : "-" + String (roundToInt (db)) + "dB"));
         dnoxLcd.setText (t, "888% -88dB");
     }
+
+    if (fileBar != nullptr)
+        fileBar->refresh();
 
     presetLcd.setText (String (proc.getCurrentProgram() + 1).paddedLeft ('0', 2) + "  " + proc.getProgramName (proc.getCurrentProgram()));
 

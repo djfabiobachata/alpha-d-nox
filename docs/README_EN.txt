@@ -22,6 +22,16 @@ INSTALLATION - Windows (64-bit)
   2. FL Studio > Options > Manage plugins > Find more plugins.
      DaVinci Resolve: restart it, then Fairlight > Effects > Audio FX.
 
+STAND-ALONE APP (no DAW needed)
+  Mac: "Alpha D-NOX" in Applications (installed by the script). Windows: "Alpha D-NOX.exe".
+  OPEN (or drop a file) ...... opens audio or video (video needs ffmpeg:
+                               brew install ffmpeg / winget install Gyan.FFmpeg)
+  PLAY ....................... listen to the cleaned file, adjust the knobs in real time
+  EXPORT ..................... saves the cleaned file (audio: 24-bit WAV/FLAC/AIFF;
+                               video: same format, picture copied untouched)
+  LIVE ....................... cleans the microphone in real time (use headphones!);
+                               audio device in Options > Audio/MIDI Settings
+
 QUICK GUIDE
   VOICE / MUSIC .... VOICE = neural network for speech and vocals. MUSIC = restoration of
                      old songs and recordings (does not remove the music).

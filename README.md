@@ -55,6 +55,17 @@ Per eliminare del tutto l'avviso serve firmare e notarizzare il plugin con un ac
 1. Copia la cartella `Alpha D-NOX.vst3` in `C:\Program Files\Common Files\VST3`. In alternativa, fai clic destro su `install-windows.bat` e scegli **Esegui come amministratore**.
 2. In FL Studio: *Options → Manage plugins → Find more plugins*.
 
+## App stand-alone
+
+Alpha D-NOX funziona anche **senza DAW**: su Mac l'app *Alpha D-NOX* va in Applicazioni, su Windows c'è `Alpha D-NOX.exe`. Sotto l'interfaccia del plugin c'è una barra per i file:
+
+- **OPEN** (o trascina un file sulla finestra): apre audio (WAV, AIFF, FLAC, MP3, OGG, M4A…) e **video** (MP4, MOV, MKV…). Per i video serve [ffmpeg](https://ffmpeg.org) (`brew install ffmpeg` / `winget install Gyan.FFmpeg`).
+- **▶**: ascolti il file pulito; puoi regolare le manopole mentre suona, e con BYPASS confronti con l'originale. Clicca sulla barra del tempo per spostarti.
+- **EXPORT**: salva il file intero pulito con le impostazioni attuali, senza mai sovrascrivere l'originale. Un audio diventa WAV/FLAC/AIFF a 24 bit, mentre un video viene salvato nello stesso formato con l'immagine copiata identica.
+- **LIVE**: pulisce in tempo reale l'ingresso della scheda audio, per esempio un microfono, per dirette o registrazioni. Usa le cuffie per evitare il ritorno. Scheda audio e ingressi si scelgono da *Options → Audio/MIDI Settings*.
+
+![Alpha D-NOX - app](docs/screenshot-app.png)
+
 ## Riga di comando, video e Claude Code
 
 Oltre al plugin c'è **`dnox`**, la versione da riga di comando con lo stesso motore (zip `Alpha-D-NOX-CLI-*` nelle release). Lo zip contiene anche `dnox_video.py`, che pulisce l'audio dei video tramite ffmpeg senza ricodificare l'immagine, e una **skill per Claude Code**. Così in un flusso di montaggio basta chiedere a Claude "togli il rumore di fondo da questo video".

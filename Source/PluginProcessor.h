@@ -4,6 +4,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "dsp/DnoxEngine.h"
+#include "app/AppSession.h"
 
 #include <array>
 #include <atomic>
@@ -66,6 +67,14 @@ public:
     std::atomic<int> histWrite { 0 };
 
     double getCurrentSampleRate() const noexcept { return currentRate.load(); }
+
+    //==============================================================================
+    // Stand-alone app (FILE / LIVE input, export). Null inside a DAW.
+    dnox::app::AppSession* getSession() noexcept { return session.get(); }
+    bool isStandaloneApp() const noexcept { return session != nullptr; }
+    void enableAppSession();                         // used by the stand-alone wrapper / dev tools
+    dnox::EngineParams makeEngineParams() const;
+    std::unique_ptr<dnox::NeuralSet> createOfflineNeuralSet (int channels);
     int getCurrentLatency() const noexcept { return currentLatency.load(); }
 
 private:
@@ -80,6 +89,7 @@ private:
     void pushHistory (const float* out, const float* removed, int n);
 
     dnox::DnoxEngine engine;
+    std::unique_ptr<dnox::app::AppSession> session;
     std::unique_ptr<dnox::NeuralSet> neuralOwned;
     std::atomic<dnox::NeuralSet*> neural { nullptr };
     std::atomic<EngineState> engineState { EngineState::loading };
