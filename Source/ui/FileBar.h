@@ -32,7 +32,7 @@ private:
     dnox::app::AppSession& session;
     juce::TextButton openBtn { "OPEN" }, playBtn, fileBtn { "FILE" }, liveBtn { "LIVE" }, exportBtn { "EXPORT" };
     juce::Rectangle<int> timeline;
-    juce::String status;
+    juce::String status, lastSignature;
     bool statusIsError = false;
     juce::uint32 statusTime = 0;
     std::unique_ptr<juce::FileChooser> chooser;

@@ -33,7 +33,7 @@ Dettagli tecnici:
 - motore neurale a 48 kHz con ricampionamento band-limited interno: funziona a ogni sample rate (44.1–192 kHz), in mono o in stereo;
 - latenza fissa di circa 40 ms, riportata all'host: FL Studio la compensa automaticamente;
 - la riduzione è applicata con allineamento al campione, quindi a D-NOX parziale non ci sono effetti di filtro a pettine;
-- uso CPU (modalità Voice) di circa il 4–8% di un core per canale; consigliato un buffer audio di almeno 256 campioni;
+- uso CPU (modalità Voice) di circa il 4–8% di un core per canale. Sulle tracce mono, anche se messe su un canale stereo, la rete lavora una volta sola. L'interfaccia è pre-renderizzata, quindi i misuratori costano pochissimo;
 - il modello è incorporato nel plugin: nessun file esterno, nessuna connessione internet;
 - se il motore neurale avesse un problema, il plugin passa il segnale pulito invece di bloccare la DAW.
 

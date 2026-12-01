@@ -431,12 +431,32 @@ void DnoxEngine::processChunk (float* const* io, int numChannels, int n, NeuralS
     const float scopeScale = 1.0f / (float) numChannels;
     const float invN = 1.0f / (float) n;
 
+    // Mono material on a stereo track (the usual case for voice): when L and R are
+    // identical, only the left network runs and its result is copied to the right.
+    bool linked = false;
+    if (numChannels == 2)
+    {
+        const bool same = std::memcmp (io[0], io[1], sizeof (float) * (size_t) n) == 0;
+        identicalChunks = same ? std::min (identicalChunks + 1, 1000000) : 0;
+        linked = same && identicalChunks >= 4;
+    }
+    stats.monoLinked = linked;
+
+    // the crossover only runs in (or while fading into / out of) MULTIBAND
+    const bool needXover = mbMixCur > 0.0f || mbMixTgt > 0.0f;
+    if (needXover && ! xoverActive)
+        for (auto& c : chans)
+            c->xo.reset();
+    xoverActive = needXover;
+
     for (int ch = 0; ch < numChannels; ++ch)
     {
         Channel& c = *chans[(size_t) ch];
         float* x = io[ch];
 
         NeuralChannel* nn = neural != nullptr ? neural->channels[(size_t) ch].get() : nullptr;
+        if (linked && ch == 1)
+            nn = nullptr;  // R is replaced by L's result below
         if (nn != c.boundNN)
         {
             c.boundNN = nn;
@@ -511,13 +531,19 @@ void DnoxEngine::processChunk (float* const* io, int numChannels, int n, NeuralS
             const float remB = gB * res;
             const float outB = dry - remB;
 
-            // multiband (always run so filter states stay warm)
-            c.xo.split ((double) res, bands);
+            // multiband
             double remM = 0.0;
-            for (size_t b = 0; b < 5; ++b)
-                remM += (double) lerp (bandGainCur[b], bandGainTgt[b], t) * bands[b];
-            const float dryAp = (float) c.xo.allpassDry ((double) dry);
-            const float outM = dryAp - (float) remM;
+            float outM = outB;
+            if (needXover)
+            {
+                c.xo.split ((double) res, bands);
+                for (size_t b = 0; b < 5; ++b)
+                    remM += (double) lerp (bandGainCur[b], bandGainTgt[b], t) * bands[b];
+                const float dryAp = (float) c.xo.allpassDry ((double) dry);
+                outM = dryAp - (float) remM;
+            }
+            else
+                remM = (double) remB;
 
             const float mb = lerp (mbMixCur, mbMixTgt, t);
             const float removed = remB + ((float) remM - remB) * mb;
@@ -535,8 +561,9 @@ void DnoxEngine::processChunk (float* const* io, int numChannels, int n, NeuralS
                 y = dry;  // never output garbage
             }
             x[i] = y;
-            scopeOut[(size_t) i] += y * scopeScale;
-            scopeRemoved[(size_t) i] += (chunkBad ? 0.0f : removed) * scopeScale * (1.0f - bp);
+            const float sc = linked ? (ch == 0 ? 1.0f : 0.0f) : scopeScale;
+            scopeOut[(size_t) i] += y * sc;
+            scopeRemoved[(size_t) i] += (chunkBad ? 0.0f : removed) * sc * (1.0f - bp);
         }
 
         if (chunkBad)
@@ -550,6 +577,9 @@ void DnoxEngine::processChunk (float* const* io, int numChannels, int n, NeuralS
                 if (! (std::abs (v) <= kMaxSample)) v = 0.0f;
         }
     }
+
+    if (linked)
+        std::memcpy (io[1], io[0], sizeof (float) * (size_t) n);
 
     broadGainCur = broadGainTgt;
     bandGainCur = bandGainTgt;

@@ -36,7 +36,9 @@ private:
         bool musicMode = false;
 
     private:
+        void paintBackground (juce::Graphics&);
         juce::Image noise;
+        dnox::ui::CachedLayer background;
     };
 
     void timerCallback() override;

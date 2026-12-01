@@ -34,7 +34,7 @@ Technical details:
 - 48 kHz neural engine with internal band-limited resampling: works at any sample rate (44.1–192 kHz), mono or stereo;
 - fixed latency of about 40 ms, reported to the host, which compensates for it automatically;
 - the reduction is applied sample-accurately, so partial D-NOX settings cause no comb filtering;
-- CPU use (Voice mode) is about 4–8% of one core per channel; an audio buffer of at least 256 samples is recommended;
+- CPU use (Voice mode) is about 4–8% of one core per channel. On mono material, even on a stereo track, the network runs only once. The interface is pre-rendered, so the meters cost very little;
 - the model is embedded in the plugin: no external files, no internet connection;
 - if the neural engine ever fails, the plugin passes the clean signal through instead of crashing the DAW.
 

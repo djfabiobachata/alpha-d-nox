@@ -48,6 +48,9 @@ public:
     void paint (juce::Graphics&) override;
 
 private:
+    void paintFace (juce::Graphics&);
+    CachedLayer face;
+    float drawnDb = -100.0f, drawnPeak = -1.0f;
     juce::String label;
     float needleDb = -40.0f;
     float peakHold = 0.0f;
@@ -73,11 +76,13 @@ private:
 class ActivityScope final : public juce::Component
 {
 public:
+    ActivityScope() { setOpaque (true); }
     void setData (const float* out, const float* removed, int count); // oldest first
     void paint (juce::Graphics&) override;
-    void setNoiseMode (bool b) { noiseMode = b; }
+    void setNoiseMode (bool b) { if (b != noiseMode) { noiseMode = b; repaint(); } }
 
 private:
+    CachedLayer back, overlay;
     std::vector<float> out, rem;
     bool noiseMode = false;
 };

@@ -28,6 +28,37 @@ namespace colours
     const juce::Colour metalLo     { 0xff5d5a68 };
 }
 
+/** A pre-rendered layer: painted once per size / display scale / key, then blitted.
+    Keeps the expensive static graphics (gradients, textures, glow text) out of the
+    30 Hz meter repaints. */
+struct CachedLayer
+{
+    juce::Image image;
+    float scale = 0.0f;
+    juce::Rectangle<int> area;
+    int key = -1;
+
+    void invalidate() { image = {}; }
+
+    template <typename PaintFn>
+    void draw (juce::Graphics& g, juce::Rectangle<int> bounds, int k, PaintFn&& paintFn)
+    {
+        const float s = juce::jmax (1.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
+        if (image.isNull() || std::abs (s - scale) > 0.001f || bounds != area || k != key)
+        {
+            scale = s;
+            area = bounds;
+            key = k;
+            image = juce::Image (juce::Image::ARGB, juce::jmax (1, juce::roundToInt ((float) bounds.getWidth() * s)),
+                                 juce::jmax (1, juce::roundToInt ((float) bounds.getHeight() * s)), true);
+            juce::Graphics gi (image);
+            gi.addTransform (juce::AffineTransform::scale (s).translated (-(float) bounds.getX() * s, -(float) bounds.getY() * s));
+            paintFn (gi);
+        }
+        g.drawImage (image, bounds.toFloat());
+    }
+};
+
 /** Fonts embedded in the binary (OFL licensed). */
 struct Fonts
 {

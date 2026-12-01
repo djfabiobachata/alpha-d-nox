@@ -68,6 +68,7 @@ struct EngineStats
     float removedRms = 0;
     float lsnrDb = 0;
     bool neuralActive = false;
+    bool monoLinked = false;     // L == R: one network instance serves both channels
     uint32_t underruns = 0;
     int clicksRepaired = 0;
     int humHz = 50;
@@ -131,6 +132,8 @@ private:
     std::array<float, 4> xoverTgt { 150.0f, 600.0f, 2500.0f, 7000.0f };
     bool focus = false;
     bool music = false;
+    int identicalChunks = 0;
+    bool xoverActive = false;
     RestoreOptions restoreOpts;
     bool firstBlock = true;
 

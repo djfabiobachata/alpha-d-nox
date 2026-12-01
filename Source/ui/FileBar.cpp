@@ -170,7 +170,16 @@ void FileBar::refresh()
     exportBtn.setButtonText (session.isExporting() ? "CANCEL" : "EXPORT");
     exportBtn.setEnabled (session.hasFile() && ! session.isBusy());
     openBtn.setEnabled (! session.isExporting() && ! session.isBusy());
-    repaint();
+
+    // repaint only when something visible changed
+    const String sig = String ((int) session.hasFile()) + String ((int) live) + String ((int) session.isBusy())
+                       + String ((int) (session.getPositionSeconds() * 10.0)) + "/"
+                       + String ((int) (session.getExportProgress() * 200.0f)) + String ((int) session.isExporting()) + status;
+    if (sig != lastSignature)
+    {
+        lastSignature = sig;
+        repaint();
+    }
 }
 
 void FileBar::chooseFile()

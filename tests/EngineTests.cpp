@@ -299,6 +299,55 @@ static void testSelfHealing()
     }
 }
 
+struct CountingNeural : DelayNeural
+{
+    CountingNeural() : DelayNeural (0.25f) {}
+    bool processFrame (const float* in, float* out, float& lsnr) override { ++calls; return DelayNeural::processFrame (in, out, lsnr); }
+    int calls = 0;
+};
+
+static void testMonoLink()
+{
+    const int fs = 44100;
+    DnoxEngine e;
+    e.prepare (fs, 512, 2);
+    auto set = std::make_unique<NeuralSet>();
+    set->channels[0] = std::make_unique<CountingNeural>();
+    set->channels[1] = std::make_unique<CountingNeural>();
+    EngineParams p;
+    p.amount = 1.0f;
+    const auto in = testSignal (fs, 4.0, 3);
+    // dual-mono input: identical L/R
+    std::vector<float> L (512), R (512);
+    double maxDiff = 0;
+    for (size_t pos = 0; pos + 512 <= in.size(); pos += 512)
+    {
+        std::copy (in.begin() + (long) pos, in.begin() + (long) pos + 512, L.begin());
+        R = L;
+        float* ptrs[2] = { L.data(), R.data() };
+        e.process (ptrs, 2, 512, p, set.get());
+        for (int i = 0; i < 512; ++i) maxDiff = std::max (maxDiff, (double) std::abs (L[(size_t) i] - R[(size_t) i]));
+    }
+    const int cl = static_cast<CountingNeural*> (set->channels[0].get())->calls;
+    const int cr = static_cast<CountingNeural*> (set->channels[1].get())->calls;
+    std::printf ("  mono link: L network frames %d, R network frames %d, max L/R diff %g\n", cl, cr, maxDiff);
+    CHECK (cr < cl / 10, "right network still running on dual-mono input (%d vs %d)", cr, cl);
+    CHECK (maxDiff == 0.0, "linked outputs differ");
+    CHECK (e.getStats().monoLinked, "mono link not reported");
+
+    // true stereo afterwards: both networks run again, output finite
+    for (size_t pos = 0; pos + 512 <= in.size(); pos += 512)
+    {
+        std::copy (in.begin() + (long) pos, in.begin() + (long) pos + 512, L.begin());
+        for (int i = 0; i < 512; ++i) R[(size_t) i] = -0.5f * L[(size_t) i];
+        float* ptrs[2] = { L.data(), R.data() };
+        e.process (ptrs, 2, 512, p, set.get());
+    }
+    const int cr2 = static_cast<CountingNeural*> (set->channels[1].get())->calls;
+    CHECK (cr2 > cr + 300, "right network did not resume on stereo input");
+    CHECK (! e.getStats().monoLinked, "still linked on stereo input");
+}
+
 static void testMusicMode()
 {
     for (int fs : { 44100, 48000, 96000 })
@@ -583,6 +632,8 @@ int main()
     testNoNetworkPassThrough();
     std::printf ("[music] restoration mode\n");
     testMusicMode();
+    std::printf ("[mock] mono link (one network for dual-mono tracks)\n");
+    testMonoLink();
     std::printf ("[mock] self-healing (NaN network / NaN input)\n");
     testSelfHealing();
 #ifdef DNOX_TEST_REAL_DF

@@ -32,6 +32,11 @@ AlphaDnoxEditor::Content::Content()
 
 void AlphaDnoxEditor::Content::paint (Graphics& g)
 {
+    background.draw (g, getLocalBounds(), musicMode ? 1 : 0, [this] (Graphics& gb) { paintBackground (gb); });
+}
+
+void AlphaDnoxEditor::Content::paintBackground (Graphics& g)
+{
     using namespace layoutRects;
     const auto r = getLocalBounds().toFloat();
 
@@ -454,6 +459,9 @@ void AlphaDnoxEditor::timerCallback()
         stateTxt = "ERROR (PASS-THRU)";
     else
         stateTxt = m.neuralActive.load() ? "NEURAL LIVE" : "NEURAL READY";
+
+    if (blink % 8 != 1)
+        return;  // the status terminal only needs ~4 updates per second
 
     const double sr = proc.getCurrentSampleRate();
     const double latMs = 1000.0 * proc.getCurrentLatency() / jmax (1.0, sr);

@@ -98,7 +98,11 @@ void VuMeter::setLevel (float rms, float peak)
     }
     else if (peakTimer > 0 && --peakTimer == 0)
         peakHold = 0.0f;
-    repaint();
+
+    // repaint only when the needle visibly moved
+    const float shown = jlimit (-40.0f, 6.0f, needleDb);
+    if (std::abs (shown - drawnDb) > 0.15f || peakHold != drawnPeak)
+        repaint();
 }
 
 namespace
@@ -113,7 +117,7 @@ float vuPos (float vu)
 }
 } // namespace
 
-void VuMeter::paint (Graphics& g)
+void VuMeter::paintFace (Graphics& g)
 {
     auto r = getLocalBounds().toFloat();
     g.fillAll (colours::panelLo);
@@ -167,6 +171,25 @@ void VuMeter::paint (Graphics& g)
     DnoxLookAndFeel::drawGlowText (g, label, face.removeFromBottom (16.0f).translated (0, -2.0f), Fonts::label (13.0f),
                                    colours::cyan, Justification::centred, 0.4f);
 
+    // glass
+    g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.09f), r.getX(), r.getY(), Colours::transparentWhite,
+                                       r.getX(), r.getCentreY(), false));
+    g.fillRect (r.reduced (6.0f).withHeight (r.getHeight() * 0.4f));
+}
+
+void VuMeter::paint (Graphics& g)
+{
+    face.draw (g, getLocalBounds(), 0, [this] (Graphics& gf) { paintFace (gf); });
+
+    auto r = getLocalBounds().toFloat();
+    auto fr = r.reduced (5.0f);
+    Graphics::ScopedSaveState ss (g);
+    g.reduceClipRegion (fr.toNearestInt());
+    const Point<float> pivot (fr.getCentreX(), fr.getBottom() + fr.getHeight() * 0.38f);
+    const float radius = fr.getHeight() * 1.05f;
+    const float a0 = degreesToRadians (-46.0f), a1 = degreesToRadians (46.0f);
+    auto angleFor = [&] (float vu) { return a0 + vuPos (vu) * (a1 - a0); };
+
     // needle
     const float vu = needleDb - kVuRef;
     const float a = angleFor (jlimit (kVuMin - 2.0f, kVuMax + 0.5f, vu));
@@ -189,10 +212,8 @@ void VuMeter::paint (Graphics& g)
         g.fillEllipse (led.expanded (3.0f));
     }
 
-    // glass
-    g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.09f), r.getX(), r.getY(), Colours::transparentWhite,
-                                       r.getX(), r.getCentreY(), false));
-    g.fillRect (r.reduced (6.0f).withHeight (r.getHeight() * 0.4f));
+    drawnDb = jlimit (-40.0f, 6.0f, needleDb);
+    drawnPeak = peakHold;
 }
 
 //==============================================================================
@@ -245,6 +266,11 @@ void LedBar::paint (Graphics& g)
 //==============================================================================
 void ActivityScope::setData (const float* o, const float* rm, int count)
 {
+    bool changed = (int) out.size() != count;
+    for (int i = 0; i < count && ! changed; ++i)
+        changed = std::abs (out[(size_t) i] - o[i]) > 1e-5f || std::abs (rem[(size_t) i] - rm[i]) > 1e-5f;
+    if (! changed)
+        return;  // nothing moved (e.g. transport stopped): no repaint
     out.assign (o, o + count);
     rem.assign (rm, rm + count);
     repaint();
@@ -252,88 +278,82 @@ void ActivityScope::setData (const float* o, const float* rm, int count)
 
 void ActivityScope::paint (Graphics& g)
 {
-    auto r = getLocalBounds().toFloat();
-    g.fillAll (colours::panelLo);
+    const auto bounds = getLocalBounds();
+    const auto r = bounds.toFloat();
+    const auto screen = r.reduced (9.0f);
 
-    // bezel
-    g.setGradientFill (ColourGradient (Colour (0xff3b3546), r.getX(), r.getY(), Colour (0xff0f0d13), r.getX(), r.getBottom(), false));
-    g.fillRoundedRectangle (r, 10.0f);
-    auto screen = r.reduced (9.0f);
-    g.setGradientFill (ColourGradient (Colour (0xff0b2a30), screen.getCentreX(), screen.getCentreY(), Colour (0xff030b0d),
-                                       screen.getX(), screen.getY(), true));
-    g.fillRoundedRectangle (screen, 14.0f);
-
-    Graphics::ScopedSaveState ss (g);
-    Path clip;
-    clip.addRoundedRectangle (screen, 14.0f);
-    g.reduceClipRegion (clip);
-
-    // grid
-    g.setColour (colours::cyan.withAlpha (0.10f));
-    for (int i = 1; i < 10; ++i)
-        g.drawVerticalLine (roundToInt (screen.getX() + screen.getWidth() * (float) i / 10.0f), screen.getY(), screen.getBottom());
-    for (int i = 1; i < 6; ++i)
-        g.drawHorizontalLine (roundToInt (screen.getY() + screen.getHeight() * (float) i / 6.0f), screen.getX(), screen.getRight());
-    g.setColour (colours::cyan.withAlpha (0.22f));
-    g.drawHorizontalLine (roundToInt (screen.getCentreY()), screen.getX(), screen.getRight());
+    back.draw (g, bounds, 0, [r, screen] (Graphics& gb) {
+        gb.fillAll (colours::panelLo);
+        gb.setGradientFill (ColourGradient (Colour (0xff3b3546), r.getX(), r.getY(), Colour (0xff0f0d13), r.getX(), r.getBottom(), false));
+        gb.fillRoundedRectangle (r, 10.0f);
+        gb.setGradientFill (ColourGradient (Colour (0xff0b2a30), screen.getCentreX(), screen.getCentreY(), Colour (0xff030b0d),
+                                            screen.getX(), screen.getY(), true));
+        gb.fillRoundedRectangle (screen, 14.0f);
+        Path clip;
+        clip.addRoundedRectangle (screen, 14.0f);
+        gb.reduceClipRegion (clip);
+        gb.setColour (colours::cyan.withAlpha (0.10f));
+        for (int i = 1; i < 10; ++i)
+            gb.drawVerticalLine (roundToInt (screen.getX() + screen.getWidth() * (float) i / 10.0f), screen.getY(), screen.getBottom());
+        for (int i = 1; i < 6; ++i)
+            gb.drawHorizontalLine (roundToInt (screen.getY() + screen.getHeight() * (float) i / 6.0f), screen.getX(), screen.getRight());
+        gb.setColour (colours::cyan.withAlpha (0.22f));
+        gb.drawHorizontalLine (roundToInt (screen.getCentreY()), screen.getX(), screen.getRight());
+    });
 
     const int n = (int) out.size();
     if (n > 1)
     {
+        Graphics::ScopedSaveState ss (g);
+        g.reduceClipRegion (screen.toNearestInt());
         const float cy = screen.getCentreY();
         const float hh = screen.getHeight() * 0.46f;
         auto toH = [] (float v) { return jlimit (0.0f, 1.0f, (Decibels::gainToDecibels (v, -60.0f) + 60.0f) / 60.0f); };
-
         auto build = [&] (const std::vector<float>& d) {
             Path p;
+            p.preallocateSpace (n * 6 + 8);
             p.startNewSubPath (screen.getX(), cy);
             for (int i = 0; i < n; ++i)
-            {
-                const float x = screen.getX() + screen.getWidth() * (float) i / (float) (n - 1);
-                p.lineTo (x, cy - toH (d[(size_t) i]) * hh);
-            }
+                p.lineTo (screen.getX() + screen.getWidth() * (float) i / (float) (n - 1), cy - toH (d[(size_t) i]) * hh);
             for (int i = n - 1; i >= 0; --i)
-            {
-                const float x = screen.getX() + screen.getWidth() * (float) i / (float) (n - 1);
-                p.lineTo (x, cy + toH (d[(size_t) i]) * hh);
-            }
+                p.lineTo (screen.getX() + screen.getWidth() * (float) i / (float) (n - 1), cy + toH (d[(size_t) i]) * hh);
             p.closeSubPath();
             return p;
         };
-
         const auto pr = build (rem);
-        const auto po = build (out);
-        const auto cOut = noiseMode ? colours::violet : colours::cyan;
         g.setColour (colours::violet.withAlpha (0.35f));
         g.fillPath (pr);
         g.setColour (colours::violet.withAlpha (0.8f));
         g.strokePath (pr, PathStrokeType (1.0f));
         if (! noiseMode)
         {
-            g.setColour (cOut.withAlpha (0.18f));
+            const auto po = build (out);
+            g.setColour (colours::cyan.withAlpha (0.18f));
             g.fillPath (po);
-            g.setColour (cOut.withAlpha (0.35f));
-            g.strokePath (po, PathStrokeType (4.0f));
-            g.setColour (cOut);
-            g.strokePath (po, PathStrokeType (1.4f));
+            g.setColour (colours::cyan.withAlpha (0.35f));
+            g.strokePath (po, PathStrokeType (3.0f));
+            g.setColour (colours::cyan);
+            g.strokePath (po, PathStrokeType (1.2f));
         }
     }
 
-    // scanlines + vignette
-    g.setColour (Colours::black.withAlpha (0.18f));
-    for (float y = screen.getY(); y < screen.getBottom(); y += 3.0f)
-        g.drawHorizontalLine ((int) y, screen.getX(), screen.getRight());
-    g.setGradientFill (ColourGradient (Colours::transparentBlack, screen.getCentreX(), screen.getCentreY(),
-                                       Colours::black.withAlpha (0.55f), screen.getX(), screen.getY(), true));
-    g.fillRect (screen);
-
-    // legend
-    auto lg = screen.reduced (12.0f, 8.0f).removeFromTop (14.0f);
-    g.setFont (Fonts::mono (12.0f));
-    g.setColour (colours::cyan);
-    g.drawText (noiseMode ? "" : "- OUTPUT", lg, Justification::centredLeft, false);
-    g.setColour (colours::violet);
-    g.drawText ("- REMOVED NOISE", lg, Justification::centredRight, false);
+    overlay.draw (g, bounds, noiseMode ? 1 : 0, [screen, nm = noiseMode] (Graphics& go) {
+        Path clip;
+        clip.addRoundedRectangle (screen, 14.0f);
+        go.reduceClipRegion (clip);
+        go.setColour (Colours::black.withAlpha (0.18f));
+        for (float y = screen.getY(); y < screen.getBottom(); y += 3.0f)
+            go.drawHorizontalLine ((int) y, screen.getX(), screen.getRight());
+        go.setGradientFill (ColourGradient (Colours::transparentBlack, screen.getCentreX(), screen.getCentreY(),
+                                            Colours::black.withAlpha (0.55f), screen.getX(), screen.getY(), true));
+        go.fillRect (screen);
+        auto lg = screen.reduced (12.0f, 8.0f).removeFromTop (14.0f);
+        go.setFont (Fonts::mono (12.0f));
+        go.setColour (colours::cyan);
+        go.drawText (nm ? "" : "- OUTPUT", lg, Justification::centredLeft, false);
+        go.setColour (colours::violet);
+        go.drawText ("- REMOVED NOISE", lg, Justification::centredRight, false);
+    });
 }
 
 //==============================================================================
@@ -358,7 +378,7 @@ void Terminal::paint (Graphics& g)
         const bool highlight = lines[i].startsWith (">");
         DnoxLookAndFeel::drawGlowText (g, lines[i], line, Fonts::mono (13.5f),
                                        highlight ? colours::cyan : colours::cyan.withAlpha (0.72f),
-                                       Justification::centredLeft, highlight ? 0.5f : 0.15f);
+                                       Justification::centredLeft, highlight ? 0.5f : 0.0f);
     }
     g.setColour (Colours::black.withAlpha (0.15f));
     for (float y = r.getY() + 2; y < r.getBottom(); y += 3.0f)

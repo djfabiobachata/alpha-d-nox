@@ -73,6 +73,22 @@ public:
             juce::MidiBuffer mb;
             proc->processBlock (buffer, mb);
         }
+        if (ticks == 149 && args.contains ("--paintbench"))
+        {
+            auto t0 = juce::Time::getMillisecondCounterHiRes();
+            for (int i = 0; i < 30; ++i)
+                editor->createComponentSnapshot (editor->getLocalBounds(), true, 2.0f);
+            auto t1 = juce::Time::getMillisecondCounterHiRes();
+            std::printf ("full editor paint @2x: %.1f ms per frame\n", (t1 - t0) / 30.0);
+            // typical meter tick: the two VU meters + scope + LED bar areas
+            const juce::Rectangle<int> areas[] = { { 408, 124, 226, 214 }, { 668, 124, 306, 214 }, { 408, 362, 226, 34 } };
+            auto t2 = juce::Time::getMillisecondCounterHiRes();
+            for (int i = 0; i < 30; ++i)
+                for (auto& a : areas)
+                    editor->createComponentSnapshot (a, true, 2.0f);
+            auto t3 = juce::Time::getMillisecondCounterHiRes();
+            std::printf ("meter tick repaint @2x: %.2f ms per frame\n", (t3 - t2) / 30.0);
+        }
         if (++ticks == 150)
         {
             const float scale = args.size() > 1 ? (float) args[1].getDoubleValue() : 1.0f;
